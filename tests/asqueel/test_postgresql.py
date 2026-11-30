@@ -130,8 +130,11 @@ def server_of(app_class: type, **sources: SqlDatabaseConfig) -> AsgiServer:
 
 def stored_ids(source: SqlDatabaseConfig) -> list[str]:
     db = AsqueelDb(source)
-    with db.session() as session:
+    session = db.session()
+    try:
         ids = note_ids(session)
+    finally:
+        session.close()
     db.close()
     return ids
 
