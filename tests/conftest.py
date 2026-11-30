@@ -204,9 +204,12 @@ def sqlite_source(tmp_path: Path) -> SqlDatabaseConfig:
     """``note_source`` on a file in ``tmp_path``, already migrated."""
     source = note_source(tmp_path / "notes.sqlite")
     db = AsqueelDb(source)
-    with db.session() as session:
+    session = db.session()
+    try:
         session.migrate()
         session.commit()
+    finally:
+        session.close()
     db.close()
     return source
 
