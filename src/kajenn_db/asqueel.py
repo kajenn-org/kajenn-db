@@ -93,7 +93,7 @@ class AsqueelDbHandler(DbHandlerBase):
         return self.databases[name].session()
 
     def release(self, call: RegisteredRequest) -> None:
-        # asqueel 0.9.5 has no public "close the whole call": the call's
+        # asqueel 0.10 has no public "close the whole call": the call's
         # sessions are reached through the main one, as asqueel.hosting does.
         # Every session is closed even when one refuses; the first error is
         # raised at the end.
@@ -172,7 +172,8 @@ class AsyncCursorView(AsyncAsqueelView):
 
 
 class AsyncQueryView(AsyncAsqueelView):
-    """A ``SqlQuery``: every fetch awaitable; ``execute``/``cursor`` give a cursor view."""
+    """A ``SqlQuery``: every fetch awaitable; ``execute``/``cursor`` give a cursor view,
+    ``query()`` a query view."""
 
     terminals = (
         "fetch",
@@ -192,11 +193,14 @@ class AsyncQueryView(AsyncAsqueelView):
         "iterfetch": "await cursor() and read it",
         "serverfetch": "await cursor() and read it",
         "servercursor": "await cursor() and read it",
-        "selection": "not available in asqueel 0.9.5; await fetch()",
+        "selection": "not available in asqueel; await fetch()",
         "sql_delete": "await delete()",
         "sql_update": "await update()",
     }
     views = {"execute": AsyncCursorView, "cursor": AsyncCursorView}
+
+
+AsyncQueryView.views["query"] = AsyncQueryView
 
 
 class AsyncCachedQueryView(AsyncAsqueelView):
@@ -218,7 +222,7 @@ class AsyncTableView(AsyncAsqueelView):
 
     terminals = ("insert", "update", "delete", "insertOrUpdate", "lock", "cached")
     blocked = {
-        "record": "not available in asqueel 0.9.5; await query(...).fetchRecord()",
+        "record": "not available in asqueel; await query(...).fetchRecord()",
         "sql_insert": "await insert()",
         "sql_update": "await update()",
         "sql_delete": "await delete()",

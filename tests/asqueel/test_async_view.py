@@ -52,7 +52,7 @@ from tests.conftest import LifespanRunner, asqueel_closed, ask_app
 
 pytestmark = pytest.mark.asqueel
 
-# The public methods of asqueel 0.9.5 that do no I/O of their own: they pass
+# The public methods of asqueel 0.10 that do no I/O of their own: they pass
 # through the view as asqueel has them. table(), query() and session() pass
 # through too, wrapped in a view, and so does a cached fetch's query().
 NOT_IO = {
@@ -103,7 +103,7 @@ NOT_IO = {
         "trigger_setTSNow",
         "trigger_updateLinkedHierarchicalRoot",
     },
-    SqlQuery: {"handleBagColumns", "test"},
+    SqlQuery: {"handleBagColumns", "query", "test"},
     SqlCursor: set(),
     CachedFetch: {"query"},
     CachedQuery: set(),
@@ -201,8 +201,11 @@ async def test_an_async_route_inserts_with_two_terminals_and_commits(
     assert asqueel_closed(taken)
     await runner.shutdown()
     db = AsqueelDb(sqlite_source)
-    with db.session() as session:
+    session = db.session()
+    try:
         assert session.table("app.note").query(columns="$id").count() == 2
+    finally:
+        session.close()
     db.close()
 
 
@@ -237,13 +240,17 @@ async def test_execute_gives_a_cursor_view_read_with_awaits(
 def test_views_wrap_tables_queries_and_named_sessions(sqlite_source: SqlDatabaseConfig) -> None:
     server = async_server(sqlite_source)
     handler = server.databases["default"]
-    with handler.databases["default"].session() as session:
+    session = handler.databases["default"].session()
+    try:
         view = handler.async_view(session)
         assert isinstance(view, AsyncSessionView)
         assert isinstance(view.table("app.note"), AsyncTableView)
         assert isinstance(view.table("app.note").query(), AsyncQueryView)
+        assert isinstance(view.table("app.note").query().query(), AsyncQueryView)
         assert isinstance(view.session("aux"), AsyncSessionView)
         assert view.environment_snapshot() == session.environment_snapshot()
+    finally:
+        session.close()
 
 
 @pytest.mark.parametrize(
@@ -262,7 +269,8 @@ def test_a_blocked_method_raises_naming_what_to_use(
 ) -> None:
     server = async_server(sqlite_source)
     handler = server.databases["default"]
-    with handler.databases["default"].session() as session:
+    session = handler.databases["default"].session()
+    try:
         view = handler.async_view(session)
         target = {
             "session": view,
@@ -273,6 +281,8 @@ def test_a_blocked_method_raises_naming_what_to_use(
             getattr(target, name)
         assert f"{name}()" in str(raised.value)
         assert hint in str(raised.value)
+    finally:
+        session.close()
 
 
 async def test_a_terminal_does_not_block_the_event_loop(sqlite_source: SqlDatabaseConfig) -> None:
@@ -353,9 +363,12 @@ async def test_a_cached_fetch_is_read_searched_sorted_and_removed_with_awaits(
     note.column("id", size=":22")
     note.column("text")
     db = AsqueelDb(source)
-    with db.session() as session:
+    session = db.session()
+    try:
         session.migrate()
         session.commit()
+    finally:
+        session.close()
     db.close()
 
     class Recipe(AsgiConfigBuilder):

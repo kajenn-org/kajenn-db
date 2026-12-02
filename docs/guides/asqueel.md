@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.9.5. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.10. It is the supported handler
 of this package.
 
 ```bash
@@ -42,7 +42,7 @@ every `AsqueelDb`.
   then the main one. Every session is closed even when one of them raises;
   the first error is raised at the end, and kajenn logs it.
 - Work not committed is rolled back, and asqueel logs a warning.
-- In 0.1.1 a session opens with no environment: `currentUser` is `None`, and
+- In 0.1.2 a session opens with no environment: `currentUser` is `None`, and
   `workdate` and `locale` take asqueel's defaults. `AsqueelDb` accepts an
   `environment` argument, but the handler does not pass one: a database
   declaration has no parameter for it in this release.
@@ -70,7 +70,7 @@ The view has three levels, plus the cursor and the cached fetch:
 |---|---|---|
 | session | `execute`, `executemany`, `commit`, `rollback`, `vacuum`, `analyze`, `cleanup_cached_tables` | `table(name)`, `session(name)` |
 | table | `insert`, `update`, `delete`, `insertOrUpdate`, `lock`, `cached` | `query(...)` |
-| query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | |
+| query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | `query(...)` |
 | cursor | `fetchone`, `fetchmany`, `fetchall`, `close` | |
 | cached fetch | `sort`, `search` | `query(...)` |
 | cached page | `fetch` | |
@@ -86,6 +86,8 @@ The view has three levels, plus the cursor and the cached fetch:
   `cursor()`; `close` belongs to the end of the call; `migrate` and
   `migration_plan` belong to the handler.
 - Methods that do no I/O pass through as asqueel has them.
+- The set operators of a query (`+`, `|`, `&`, `-`) are not available on the
+  view: they raise `TypeError`. Use them in a sync route.
 
 The refused methods and what to use instead:
 
@@ -97,12 +99,12 @@ The refused methods and what to use instead:
 | session | `close`, `closeConnection` | the end of the call closes the session |
 | session | `reloadModel` | not offered in a call |
 | session | `setConstraintsDeferred` | `await execute()` with the statement |
-| table | `record` | `await query(...).fetchRecord()` (`record` is not available in asqueel 0.9.5) |
+| table | `record` | `await query(...).fetchRecord()` (`record` is not available in asqueel) |
 | table | `sql_insert`, `sql_update`, `sql_delete` | `await insert()`, `update()`, `delete()` |
 | table | `deleteRelated`, `archiveRelatedRecords` | `await delete()`, which applies it |
 | table | `updateRelated` | `await update()`, which applies it |
 | query | `iterfetch`, `serverfetch`, `servercursor` | `await cursor()` and read it |
-| query | `selection` | `await fetch()` (`selection` is not available in asqueel 0.9.5) |
+| query | `selection` | `await fetch()` (`selection` is not available in asqueel) |
 | query | `sql_delete`, `sql_update` | `await delete()`, `update()` |
 
 ### Rules

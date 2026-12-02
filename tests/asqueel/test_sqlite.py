@@ -98,8 +98,11 @@ async def test_a_sync_route_inserts_commits_and_reads_back(
     assert asqueel_closed(taken)
     await runner.shutdown()
     db = AsqueelDb(sqlite_source)
-    with db.session() as session:
+    session = db.session()
+    try:
         assert session.table("app.note").query(columns="$id").fetchPkeys() == ["n1"]
+    finally:
+        session.close()
     db.close()
 
 

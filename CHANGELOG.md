@@ -6,6 +6,19 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-02
+
+### Changed
+
+- The `asqueel` extra requires asqueel 0.10 (`>=0.10,<0.11`). asqueel 0.10
+  removes the `with` protocol from `SessionDb`: code of your own that opens a
+  session with `with` must close it explicitly (#12).
+
+### Added
+
+- The asqueel async view: `query(...)` on a query view gives a query view,
+  as `SqlQuery.query()` of asqueel 0.10 does (#12).
+
 ## [0.1.1] — 2026-11-26
 
 ### Fixed
