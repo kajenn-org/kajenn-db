@@ -186,11 +186,17 @@ class Backend:
     async_routes: bool = True
 
 
-def note_source(path: Path) -> SqlDatabaseConfig:
-    """An SQLite database at ``path`` with the table ``app.note`` (``id``, ``text``)."""
+def note_source(path: Path, channels: tuple[str, ...] = ()) -> SqlDatabaseConfig:
+    """An SQLite database at ``path`` with the table ``app.note`` (``id``, ``text``).
+
+    Each name in ``channels`` is one more connection to the same file, for
+    ``tempEnv(connectionName=...)``.
+    """
     source = SqlDatabaseConfig()
     root = source.source.db("notes", implementation="sqlite")
     root.connection("main", database=str(path))
+    for channel in channels:
+        root.connection(channel, database=str(path))
     note = (
         root.packages().package("app", sqlschema="main", sqlprefix=False).table("note", pkey="id")
     )
@@ -202,14 +208,11 @@ def note_source(path: Path) -> SqlDatabaseConfig:
 @pytest.fixture
 def sqlite_source(tmp_path: Path) -> SqlDatabaseConfig:
     """``note_source`` on a file in ``tmp_path``, already migrated."""
-    source = note_source(tmp_path / "notes.sqlite")
+    source = note_source(tmp_path / "notes.sqlite", channels=("aux", "other", "refusing"))
     db = AsqueelDb(source)
-    session = db.session()
-    try:
-        session.migrate()
-        session.commit()
-    finally:
-        session.close()
+    with db.open() as mydb:
+        mydb.migrate()
+        mydb.commit()
     db.close()
     return source
 

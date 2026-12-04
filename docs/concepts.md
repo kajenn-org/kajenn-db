@@ -37,7 +37,7 @@ Both databases are served by the same `AsqueelDbHandler`.
 - `request.db(name)` calls `take(name, call)` the first time a call asks for
   `name`. The next `db(name)` of the same call returns the same object.
 - `take` is sync and does no I/O. What it returns depends on the backend: a
-  `SessionDb`, a `Session`, a Django connection.
+  `ContextDb`, a `Session`, a Django connection.
 - A call is a request, a task, a kbus call or a WSX message. A `db()` outside a
   call raises `RuntimeError`; an unknown name raises `LookupError`.
 

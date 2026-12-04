@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.10. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.10.2. It is the supported handler
 of this package.
 
 ```bash
@@ -32,17 +32,23 @@ The handler builds one `AsqueelDb` per database when the database is declared.
 No connection is opened at that point. At server shutdown the handler closes
 every `AsqueelDb`.
 
-## One session per call
+## One ContextDb per call
 
-- `request.db(name)` takes the main `SessionDb` of the call
-  (`AsqueelDb.session()`), once per name per call.
-- `session(name)` on the main `SessionDb` opens a named session of the same
+- `request.db(name)` takes the `ContextDb` of the call, once per name per
   call.
-- At the end of the call the handler closes the named sessions of the call,
-  then the main one. Every session is closed even when one of them raises;
-  the first error is raised at the end, and kajenn logs it.
+- The `ContextDb` of a call has no `close()`, no `abort()` and no `with`. The
+  end of the call ends it.
+- A separate transaction in a call is a channel:
+  `with db.tempEnv(connectionName="log"):`. The name is a connection declared
+  in the database recipe. Statements, `commit()` and `rollback()` in the block
+  go to the channel.
+- At the end of the call the handler ends the channels of the call, then the
+  main `ContextDb`. Every `ContextDb` is ended even when one of them raises.
+  The first error is raised at the end, and kajenn logs it.
 - Work not committed is rolled back, and asqueel logs a warning.
-- In 0.1.2 a session opens with no environment: `currentUser` is `None`, and
+- Code outside a call uses `with AsqueelDb(...).open() as mydb:`. The `with`
+  calls `close()` on a normal exit and `abort()` on an exception.
+- A `ContextDb` opens with no environment: `currentUser` is `None`, and
   `workdate` and `locale` take asqueel's defaults. `AsqueelDb` accepts an
   `environment` argument, but the handler does not pass one: a database
   declaration has no parameter for it in this release.
@@ -50,7 +56,7 @@ every `AsqueelDb`.
 ## Async routes
 
 An `async def` route takes `request.async_db(name)`: the async view of the same
-main `SessionDb`. Its I/O methods are awaitable and run on the server pool, so
+main `ContextDb`. Its I/O methods are awaitable and run on the server pool, so
 the event loop keeps serving other calls.
 
 ```python
@@ -68,7 +74,7 @@ The view has three levels, plus the cursor and the cached fetch:
 
 | Level | Awaitable | Returns a view |
 |---|---|---|
-| session | `execute`, `executemany`, `commit`, `rollback`, `vacuum`, `analyze`, `cleanup_cached_tables` | `table(name)`, `session(name)` |
+| session | `execute`, `executemany`, `commit`, `rollback`, `vacuum`, `analyze`, `cleanup_cached_tables` | `table(name)` |
 | table | `insert`, `update`, `delete`, `insertOrUpdate`, `lock`, `cached` | `query(...)` |
 | query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | `query(...)` |
 | cursor | `fetchone`, `fetchmany`, `fetchall`, `close` | |
@@ -83,11 +89,13 @@ The view has three levels, plus the cursor and the cached fetch:
   declares the db-level option `cachedFetch()`.
 - Every other I/O method raises `UnsupportedFeatureError` on the view, naming
   what to use instead. For example, `iterfetch` and `serverfetch` name
-  `cursor()`; `close` belongs to the end of the call; `migrate` and
+  `cursor()`; `closeConnection` belongs to the end of the call; `migrate` and
   `migration_plan` belong to the handler.
 - Methods that do no I/O pass through as asqueel has them.
-- The set operators of a query (`+`, `|`, `&`, `-`) are not available on the
-  view: they raise `TypeError`. Use them in a sync route.
+- The set operations of a query are not available on the view. The methods
+  `union`, `unionAll`, `intersect` and `except_` raise
+  `UnsupportedFeatureError`. The operators `+`, `|`, `&` and `-` raise
+  `TypeError`. Use them in a sync route.
 
 The refused methods and what to use instead:
 
@@ -96,7 +104,8 @@ The refused methods and what to use instead:
 | session | `insert`, `update`, `delete` | `await table(name).insert()`, `.update()`, `.delete()` |
 | session | `cursor` | `await table(name).query(...).cursor()` |
 | session | `migrate`, `migration_plan` | the handler's `migrate(name)`, `migration_plan(name)` |
-| session | `close`, `closeConnection` | the end of the call closes the session |
+| session | `closeConnection` | the end of the call ends the `ContextDb` |
+| session | `open` | `tempEnv(connectionName=...)` for a separate transaction |
 | session | `reloadModel` | not offered in a call |
 | session | `setConstraintsDeferred` | `await execute()` with the statement |
 | table | `record` | `await query(...).fetchRecord()` (`record` is not available in asqueel) |
@@ -106,13 +115,14 @@ The refused methods and what to use instead:
 | query | `iterfetch`, `serverfetch`, `servercursor` | `await cursor()` and read it |
 | query | `selection` | `await fetch()` (`selection` is not available in asqueel) |
 | query | `sql_delete`, `sql_update` | `await delete()`, `update()` |
+| query | `union`, `unionAll`, `intersect`, `except_` | a sync route |
 
 ### Rules
 
-- In an async route, never call a `SessionDb` method on `request.db()`: it
+- In an async route, never call a `ContextDb` method on `request.db()`: it
   runs on the event loop and blocks every other call, with no error.
-- Consume a cursor before the call ends: the end of the call closes the
-  session, and the cursor with it.
+- Consume a cursor before the call ends: the end of the call ends the
+  `ContextDb`, and the cursor with it.
 - A streaming response that reads a cursor registers the release after its
   last chunk.
 - `query(...).fetch()` loads every row in memory. For large results, read a
@@ -140,8 +150,8 @@ route.
 - `migration_plan(name)` returns the DDL that would bring database `name` to
   its model, as asqueel's plan `dict`. It changes nothing.
 - `migrate(name)` applies it.
-- Both are sync and work on a connection of their own, not on a call's
-  session.
+- Both are sync and work on a connection of their own, not on the
+  `ContextDb` of a call.
 
 ```python
 handler = server.databases["default"]
