@@ -15,10 +15,9 @@
 """The asqueel handler: kajenn databases served by ``AsqueelDb``.
 
 One ``AsqueelDbHandler`` serves every database declared with it. A database is
-an ``AsqueelDb`` built from its ``source`` (and ``parents``). The handler is an
-asqueel host (``AsqueelDbMixin``). A call takes the ``ContextDb`` of the call.
-The end of the call ends the call's channels, then the main ``ContextDb``,
-with a rollback of the work not committed.
+an ``AsqueelDb`` built from its ``source`` (and ``parents``). A call takes the
+``ContextDb`` of the call. The end of the call ends the call's channels, then
+the main ``ContextDb``, with a rollback of the work not committed.
 
 An ``async def`` route works on the async view of the main ``ContextDb``
 (``request.async_db()``): three levels — session, table, query — plus the
@@ -35,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from kajenn import DbHandlerBase
 
 try:
-    from asqueel import AsqueelDb, AsqueelDbMixin, ContextDb, UnsupportedFeatureError
+    from asqueel import AsqueelDb, ContextDb, UnsupportedFeatureError
 except ImportError as error:
     raise ImportError("kajenn_db.asqueel needs asqueel: pip install kajenn-db[asqueel]") from error
 
@@ -54,29 +53,17 @@ __all__ = [
 ]
 
 
-class AsqueelDbHandler(AsqueelDbMixin, DbHandlerBase):
+class AsqueelDbHandler(DbHandlerBase):
     """``AsqueelDb`` databases by name; one main ``ContextDb`` per name per call.
-
-    The handler is an asqueel host: ``AsqueelDbMixin`` keeps the databases,
-    gives the ``ContextDb`` of the call and ends it. The handler is the owner
-    with the empty name, the server.
 
     A database's params: ``source`` (anything ``AsqueelDb`` accepts),
     ``parents`` and ``db_class`` (an ``AsqueelDb`` subclass, ``AsqueelDb`` by
     default).
     """
 
-    asqueel_owner_name = ""
-
-    def asqueel_owner(self, name: str) -> AsqueelDbHandler:
-        if name:
-            raise KeyError(f"no owner {name!r}: the handler has the databases of the server only")
-        return self
-
-    @property
-    def databases(self) -> dict[str, AsqueelDb]:
-        """The databases by name: ``asqueel_dbs`` of ``AsqueelDbMixin``."""
-        return self.asqueel_dbs
+    def __init__(self, server: Any) -> None:
+        super().__init__(server)
+        self.databases: dict[str, AsqueelDb] = {}
 
     @property
     def capabilities(self) -> frozenset[str]:
@@ -103,10 +90,30 @@ class AsqueelDbHandler(AsqueelDbMixin, DbHandlerBase):
             await self.server.run_sync(db.close)
 
     def take(self, name: str, call: RegisteredRequest) -> ContextDb:
-        return self.get_db(name)
+        # asqueel 0.10.2 has no public host API apart from AsqueelDbMixin:
+        # _session() is what AsqueelDbMixin._take calls.
+        return self.databases[name]._session()
 
     def release(self, call: RegisteredRequest) -> None:
-        self.release_databases()
+        # The ContextDb of a host has no close(). The call's ContextDb objects
+        # are reached through the main one and ended with _close(warn=True),
+        # as AsqueelDbMixin.release_databases does: channels first, the main
+        # one last. Every ContextDb is ended even when one refuses; the first
+        # error is raised at the end.
+        error = None
+        for name, main in call.databases.items():
+            if self.server.databases[name] is not self:
+                continue
+            for session in reversed(list(main._call_sessions.values())):
+                if session._closed:
+                    continue
+                try:
+                    session._close(warn=True)
+                except BaseException as failure:
+                    if error is None:
+                        error = failure
+        if error is not None:
+            raise error
 
     def async_view(self, obj: ContextDb) -> AsyncSessionView:
         return AsyncSessionView(obj, self)
