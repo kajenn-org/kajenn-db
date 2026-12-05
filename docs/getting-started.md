@@ -104,10 +104,10 @@ if __name__ == "__main__":
   database declared under it.
 - `source` is resolved against the process's current directory.
 - A route that declares `_request` receives the live request of the call.
-- `_request.db()` returns the call's `SessionDb`. In an `async def` route,
+- `_request.db()` returns the call's `ContextDb`. In an `async def` route,
   `_request.async_db()` returns its async view.
 - No database is opened when the server starts. The first `db()` of a call
-  opens a session; the end of the call closes it.
+  opens a `ContextDb`; the end of the call ends it.
 
 ## Run it
 

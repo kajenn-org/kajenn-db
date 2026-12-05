@@ -21,7 +21,7 @@ with a handler class; this package provides those classes.
 
 | Handler | Library | Sync routes | Async routes | Migrations | Status |
 |---|---|---|---|---|---|
-| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10 | yes | yes | yes | supported |
+| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10.2 | yes | yes | yes | supported |
 | `kajenn_db.sqlalchemy.SqlAlchemyDbHandler` | SQLAlchemy 2 | yes | yes | no | probe |
 | `kajenn_db.django.DjangoDbHandler` | Django 4.2+ | yes | no | yes | probe |
 
@@ -90,9 +90,9 @@ server = AsgiServer(config=Configuration)
 ```
 
 - `models/shop.py` is an asqueel recipe that declares the tables.
-- `_request.db()` returns the call's `SessionDb`. `_request.async_db()` returns
+- `_request.db()` returns the call's `ContextDb`. `_request.async_db()` returns
   its async view, for `async def` routes.
-- At the end of the call the handler closes the session. Work not committed is
+- At the end of the call the handler ends the `ContextDb`. Work not committed is
   rolled back.
 
 The [Getting started](https://kajenn-db.readthedocs.io/en/latest/getting-started.html)
