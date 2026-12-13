@@ -6,6 +6,23 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-13
+
+### Changed
+
+- Requires Kajenn 0.10.3 or later. Use `request.db` and `request.async_db`
+  for the default database. Use `request.get_db(name)` and
+  `request.get_async_db(name)` for a named database.
+- The `asqueel` extra requires Asqueel `>=0.10.3,<0.11`. Each call receives
+  a `ContextDb`. Scripts can use `with shared.open() as db` and commit
+  writes explicitly.
+
+### Fixed
+
+- A nested call can finish without closing its caller's Asqueel session.
+  Cleanup releases the channels and main context owned by that call,
+  including when the first access ran on a worker (#17, #20).
+
 ## [0.1.2] — 2026-12-02
 
 ### Changed

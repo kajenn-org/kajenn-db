@@ -23,7 +23,7 @@ dbs.database(code="default", alias="default")
 
 ## One connection per call
 
-- `request.db(name)` takes a connection of the call, created for it
+- `request.get_db(name)` takes a connection of the call, created for it
   (`connections.create_connection(alias)`).
 - `take` installs it as `connections[alias]` on the calling thread: Django's
   ORM in the call works on it. The next call on the same thread installs its
@@ -36,7 +36,7 @@ dbs.database(code="default", alias="default")
 
 - No `async def` routes. kajenn takes a database of an async route on the
   event-loop thread, where Django's ORM does not run:
-  `request.async_db(name)` raises `NotImplementedError`. An async route uses
+  `request.get_async_db(name)` raises `NotImplementedError`. An async route uses
   Django's async ORM, whose connections kajenn does not release.
 - One connection per call: Django's persistent connections (`CONN_MAX_AGE`)
   are not reused across calls.

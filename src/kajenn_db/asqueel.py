@@ -15,12 +15,12 @@
 """The asqueel handler: kajenn databases served by ``AsqueelDb``.
 
 One ``AsqueelDbHandler`` serves every database declared with it. A database is
-an ``AsqueelDb`` built from its ``source`` (and ``parents``); a call takes its
-main ``SessionDb`` with ``db.session()``, and the end of the call closes the
-call's named sessions, then the main one.
+an ``AsqueelDb`` built from its ``source`` (and ``parents``). A call takes the
+``ContextDb`` of the call. The end of the call ends the call's channels, then
+the main ``ContextDb``, with a rollback of the work not committed.
 
-An ``async def`` route works on the async view of the main ``SessionDb``
-(``request.async_db()``): three levels — session, table, query — plus the
+An ``async def`` route works on the async view of the main ``ContextDb``
+(``request.async_db``): three levels — session, table, query — plus the
 cursor and the cached fetch, each with its own ``terminals`` (awaitable, run on
 the server pool) and
 its own ``blocked`` methods (refused, naming what to use instead). Every other
@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from kajenn import DbHandlerBase
 
 try:
-    from asqueel import AsqueelDb, SessionDb, UnsupportedFeatureError
+    from asqueel import AsqueelDb, ContextDb, UnsupportedFeatureError
 except ImportError as error:
     raise ImportError("kajenn_db.asqueel needs asqueel: pip install kajenn-db[asqueel]") from error
 
@@ -54,7 +54,7 @@ __all__ = [
 
 
 class AsqueelDbHandler(DbHandlerBase):
-    """``AsqueelDb`` databases by name; one main ``SessionDb`` per name per call.
+    """``AsqueelDb`` databases by name; one main ``ContextDb`` per name per call.
 
     A database's params: ``source`` (anything ``AsqueelDb`` accepts),
     ``parents`` and ``db_class`` (an ``AsqueelDb`` subclass, ``AsqueelDb`` by
@@ -89,29 +89,21 @@ class AsqueelDbHandler(DbHandlerBase):
         for db in self.databases.values():
             await self.server.run_sync(db.close)
 
-    def take(self, name: str, call: RegisteredRequest) -> SessionDb:
-        return self.databases[name].session()
+    def take(self, name: str, call: RegisteredRequest) -> ContextDb:
+        return self.databases[name].open_call()
 
     def release(self, call: RegisteredRequest) -> None:
-        # asqueel 0.10 has no public "close the whole call": the call's
-        # sessions are reached through the main one, as asqueel.hosting does.
-        # Every session is closed even when one refuses; the first error is
-        # raised at the end.
         error = None
         for name, main in call.databases.items():
-            if self.server.databases[name] is not self:
-                continue
-            named = [s for s in main._call_sessions.values() if s is not main]
-            for session in [*named, main]:
+            if self.server.databases[name] is self:
                 try:
-                    session.close()
+                    self.databases[name].release_call(main)
                 except BaseException as failure:
-                    if error is None:
-                        error = failure
+                    error = error or failure
         if error is not None:
             raise error
 
-    def async_view(self, obj: SessionDb) -> AsyncSessionView:
+    def async_view(self, obj: ContextDb) -> AsyncSessionView:
         return AsyncSessionView(obj, self)
 
 
@@ -196,6 +188,10 @@ class AsyncQueryView(AsyncAsqueelView):
         "selection": "not available in asqueel; await fetch()",
         "sql_delete": "await delete()",
         "sql_update": "await update()",
+        "union": "not available on the async view; use it in a sync route",
+        "unionAll": "not available on the async view; use it in a sync route",
+        "intersect": "not available on the async view; use it in a sync route",
+        "except_": "not available on the async view; use it in a sync route",
     }
     views = {"execute": AsyncCursorView, "cursor": AsyncCursorView}
 
@@ -234,8 +230,7 @@ class AsyncTableView(AsyncAsqueelView):
 
 
 class AsyncSessionView(AsyncAsqueelView):
-    """A ``SessionDb``: statements and the transaction awaitable; tables and named
-    sessions as views."""
+    """A ``ContextDb``: statements and the transaction awaitable; tables as views."""
 
     terminals = (
         "execute",
@@ -253,12 +248,9 @@ class AsyncSessionView(AsyncAsqueelView):
         "cursor": "await table(name).query(...).cursor()",
         "migrate": "the handler's migrate(name)",
         "migration_plan": "the handler's migration_plan(name)",
-        "close": "the end of the call closes the session",
-        "closeConnection": "the end of the call closes the session",
+        "closeConnection": "the end of the call ends the ContextDb",
+        "open": "a separate transaction in a call is tempEnv(connectionName=...)",
         "reloadModel": "not offered in a call",
         "setConstraintsDeferred": "await execute() with the statement",
     }
     views = {"execute": AsyncCursorView, "executemany": AsyncCursorView, "table": AsyncTableView}
-
-
-AsyncSessionView.views["session"] = AsyncSessionView

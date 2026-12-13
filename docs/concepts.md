@@ -28,17 +28,17 @@ Both databases are served by the same `AsqueelDbHandler`.
 - A database declared at server level is registered under its `code`.
 - A database declared inside an application `chat` is registered as
   `chat:<code>`.
-- `request.db()` without a name takes the application's default: its
+- `request.db` without a name takes the application's default: its
   `db_name` when it declares one, else `<app>:default` when that database
-  exists, else `default`. `request.async_db()` follows the same rule.
+  exists, else `default`. `request.async_db` follows the same rule.
 
 ## One object per name per call
 
-- `request.db(name)` calls `take(name, call)` the first time a call asks for
-  `name`. The next `db(name)` of the same call returns the same object.
+- `request.get_db(name)` calls `take(name, call)` the first time a call asks for
+  `name`. The next `get_db(name)` of the same call returns the same object.
 - `take` is sync and does no I/O. What it returns depends on the backend: a
-  `SessionDb`, a `Session`, a Django connection.
-- A call is a request, a task, a kbus call or a WSX message. A `db()` outside a
+  `ContextDb`, a `Session`, a Django connection.
+- A call is a request, a task, a kbus call or a WSX message. Access to `db` outside a
   call raises `RuntimeError`; an unknown name raises `LookupError`.
 
 ## Release at the end of the call
@@ -52,13 +52,15 @@ Both databases are served by the same `AsqueelDbHandler`.
 
 ## Async routes
 
-- `request.async_db(name)` takes the same object as `request.db(name)` and
+- `request.get_async_db(name)` takes the same object as `request.get_db(name)` and
   returns `handler.async_view(obj)`.
 - In the default view, `kajenn.db.AsyncDbView`, the methods named in the
   handler's `terminals` are awaitable: each call runs with
   `server.run_sync`, on a pool thread, with the call's context. Every other
   attribute passes through unchanged.
-- `db()` and `async_db()` of one call share one object, so one transaction.
+- For a given database, `db` and `async_db` share the same underlying session
+  and transaction within the call. A handler can create a fresh async view
+  on each access.
 - Each handler decides its own view. {doc}`guides/asqueel` has a view of its
   own; {doc}`guides/sqlalchemy` uses kajenn's; {doc}`guides/django` refuses
   async routes.
