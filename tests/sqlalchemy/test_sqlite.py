@@ -47,7 +47,7 @@ class Notes(RoutedApplication):
 
     @route()
     def write(self, _request=None) -> list[str]:
-        db = _request.db()
+        db = _request.db
         self.taken.append(db)
         db.execute(sqlalchemy.text("INSERT INTO note (id, text) VALUES ('n1', 'first')"))
         db.commit()
@@ -55,8 +55,8 @@ class Notes(RoutedApplication):
 
     @route()
     async def async_write(self, _request=None) -> list[str]:
-        self.taken.append(_request.db())
-        db = _request.async_db()
+        self.taken.append(_request.db)
+        db = _request.async_db
         insert = "INSERT INTO note (id, text) VALUES (:id, :text)"
         await db.execute(sqlalchemy.text(insert), {"id": "a1", "text": "one"})
         await db.execute(sqlalchemy.text(insert), {"id": "a2", "text": "two"})

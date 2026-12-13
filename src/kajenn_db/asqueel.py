@@ -20,7 +20,7 @@ an ``AsqueelDb`` built from its ``source`` (and ``parents``). A call takes the
 the main ``ContextDb``, with a rollback of the work not committed.
 
 An ``async def`` route works on the async view of the main ``ContextDb``
-(``request.async_db()``): three levels — session, table, query — plus the
+(``request.async_db``): three levels — session, table, query — plus the
 cursor and the cached fetch, each with its own ``terminals`` (awaitable, run on
 the server pool) and
 its own ``blocked`` methods (refused, naming what to use instead). Every other
@@ -90,28 +90,16 @@ class AsqueelDbHandler(DbHandlerBase):
             await self.server.run_sync(db.close)
 
     def take(self, name: str, call: RegisteredRequest) -> ContextDb:
-        # asqueel 0.10.2 has no public host API apart from AsqueelDbMixin:
-        # _session() is what AsqueelDbMixin._take calls.
-        return self.databases[name]._session()
+        return self.databases[name].open_call()
 
     def release(self, call: RegisteredRequest) -> None:
-        # The ContextDb of a host has no close(). The call's ContextDb objects
-        # are reached through the main one and ended with _close(warn=True),
-        # as AsqueelDbMixin.release_databases does: channels first, the main
-        # one last. Every ContextDb is ended even when one refuses; the first
-        # error is raised at the end.
         error = None
         for name, main in call.databases.items():
-            if self.server.databases[name] is not self:
-                continue
-            for session in reversed(list(main._call_sessions.values())):
-                if session._closed:
-                    continue
+            if self.server.databases[name] is self:
                 try:
-                    session._close(warn=True)
+                    self.databases[name].release_call(main)
                 except BaseException as failure:
-                    if error is None:
-                        error = failure
+                    error = error or failure
         if error is not None:
             raise error
 

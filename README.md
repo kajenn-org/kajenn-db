@@ -15,13 +15,13 @@ when the call ends.
 kajenn itself never imports a database driver. A site declares its databases
 with a handler class; this package provides those classes.
 
-**Status**: Alpha. Version 0.1.2 requires `kajenn>=0.6.0` and Python 3.11+.
+**Status**: Alpha. Version 0.10.0 requires `kajenn>=0.10.3` and Python 3.11+.
 
 ## Which handler
 
 | Handler | Library | Sync routes | Async routes | Migrations | Status |
 |---|---|---|---|---|---|
-| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10.2 | yes | yes | yes | supported |
+| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10.3 | yes | yes | yes | supported |
 | `kajenn_db.sqlalchemy.SqlAlchemyDbHandler` | SQLAlchemy 2 | yes | yes | no | probe |
 | `kajenn_db.django.DjangoDbHandler` | Django 4.2+ | yes | no | yes | probe |
 
@@ -66,11 +66,11 @@ from kajenn_db.asqueel import AsqueelDbHandler
 class Notes(RoutedApplication):
     @route()
     def count(self, _request=None):
-        return {"notes": _request.db().table("app.note").query().count()}
+        return {"notes": _request.db.table("app.note").query().count()}
 
     @route()
     async def add(self, text: str, _request=None):
-        db = _request.async_db()
+        db = _request.async_db
         await db.table("app.note").insert({"id": uuid4().hex[:22], "text": text})
         await db.commit()
         return {"added": text}
@@ -90,7 +90,7 @@ server = AsgiServer(config=Configuration)
 ```
 
 - `models/shop.py` is an asqueel recipe that declares the tables.
-- `_request.db()` returns the call's `ContextDb`. `_request.async_db()` returns
+- `_request.db` returns the call's `ContextDb`. `_request.async_db` returns
   its async view, for `async def` routes.
 - At the end of the call the handler ends the `ContextDb`. Work not committed is
   rolled back.

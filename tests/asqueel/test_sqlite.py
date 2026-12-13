@@ -49,7 +49,7 @@ class Notes(RoutedApplication):
 
     @route()
     def write(self, _request=None) -> list[str]:
-        db = _request.db()
+        db = _request.db
         self.taken.append(db)
         db.table("app.note").insert({"id": "n1", "text": "first"})
         db.commit()
@@ -57,13 +57,13 @@ class Notes(RoutedApplication):
 
     @route()
     def named(self, _request=None) -> dict[str, Any]:
-        db = _request.db()
+        db = _request.db
         self.taken.extend([db, open_channel(db, "aux")])
         return {}
 
     @route()
     def refused(self, _request=None) -> dict[str, Any]:
-        db = _request.db()
+        db = _request.db
         # The handler ends the channels from the last opened: "refusing" first.
         other, refusing = open_channel(db, "other"), open_channel(db, "refusing")
 
@@ -91,6 +91,32 @@ def notes_server(source: SqlDatabaseConfig, **params: Any) -> AsgiServer:
             cfg.applications().application(code="notes", mount="", app_class=Notes)
 
     return AsgiServer(config=Recipe)
+
+
+async def test_nested_call_releases_only_its_own_context(sqlite_source: SqlDatabaseConfig) -> None:
+    server = notes_server(sqlite_source)
+    runner = LifespanRunner(server)
+    await runner.startup()
+    outer = server.requests.register({"type": "http", "path": "/"})
+    try:
+        main = server.take_database("default")
+        inner = server.requests.register({"type": "task", "path": "/child"})
+        try:
+            child = await server.run_sync(server.take_database, "default")
+            assert child is server.take_database("default")
+            assert child is not main
+            child.table("app.note").insert({"id": "lost", "text": "pending"})
+        finally:
+            await inner.run_cleanups()
+            server.requests.unregister(inner)
+        assert asqueel_closed(child)
+        assert server.take_database("default") is main
+        assert main.table("app.note").query(columns="$id").fetchPkeys() == []
+    finally:
+        await outer.run_cleanups()
+        server.requests.unregister(outer)
+        await runner.shutdown()
+    assert asqueel_closed(main)
 
 
 async def test_a_sync_route_inserts_commits_and_reads_back(

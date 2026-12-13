@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.10.2. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.10.3. It is the supported handler
 of this package.
 
 ```bash
@@ -34,8 +34,11 @@ every `AsqueelDb`.
 
 ## One ContextDb per call
 
-- `request.db(name)` takes the `ContextDb` of the call, once per name per
-  call.
+- Use `request.db` for the default database and `request.get_db(name)` for a named
+  database. On first access, the handler calls `shared.open_call()`. Kajenn stores
+  that context on the registered call and reuses it across workers.
+- A separately registered nested call receives its own context. Its cleanup
+  passes that context to `shared.release_call(main)`, leaving the parent active.
 - The `ContextDb` of a call has no `close()`, no `abort()` and no `with`. The
   end of the call ends it.
 - A separate transaction in a call is a channel:
@@ -55,7 +58,7 @@ every `AsqueelDb`.
 
 ## Async routes
 
-An `async def` route takes `request.async_db(name)`: the async view of the same
+An `async def` route takes `request.get_async_db(name)`: the async view of the same
 main `ContextDb`. Its I/O methods are awaitable and run on the server pool, so
 the event loop keeps serving other calls.
 
@@ -63,7 +66,7 @@ the event loop keeps serving other calls.
 class Notes(RoutedApplication):
     @route()
     async def add(self, _request=None):
-        db = _request.async_db()
+        db = _request.async_db
         notes = db.table("app.note")
         await notes.insert({"id": "n1", "text": "first"})
         await db.commit()
@@ -119,7 +122,7 @@ The refused methods and what to use instead:
 
 ### Rules
 
-- In an async route, never call a `ContextDb` method on `request.db()`: it
+- In an async route, never call a `ContextDb` method on `request.db`: it
   runs on the event loop and blocks every other call, with no error.
 - Consume a cursor before the call ends: the end of the call ends the
   `ContextDb`, and the cursor with it.
