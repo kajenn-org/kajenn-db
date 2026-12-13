@@ -58,7 +58,9 @@ Both databases are served by the same `AsqueelDbHandler`.
   handler's `terminals` are awaitable: each call runs with
   `server.run_sync`, on a pool thread, with the call's context. Every other
   attribute passes through unchanged.
-- `db` and `async_db` of one call share one object, so one transaction.
+- For a given database, `db` and `async_db` share the same underlying session
+  and transaction within the call. A handler can create a fresh async view
+  on each access.
 - Each handler decides its own view. {doc}`guides/asqueel` has a view of its
   own; {doc}`guides/sqlalchemy` uses kajenn's; {doc}`guides/django` refuses
   async routes.
