@@ -71,11 +71,11 @@ from kajenn_db.asqueel import AsqueelDbHandler
 class Notes(RoutedApplication):
     @route()
     def count(self, _request=None):
-        return {"notes": _request.db().table("app.note").query().count()}
+        return {"notes": _request.db.table("app.note").query().count()}
 
     @route()
     async def add(self, text: str, _request=None):
-        db = _request.async_db()
+        db = _request.async_db
         await db.table("app.note").insert({"id": uuid4().hex[:22], "text": text})
         await db.commit()
         return {"added": text}
@@ -104,9 +104,9 @@ if __name__ == "__main__":
   database declared under it.
 - `source` is resolved against the process's current directory.
 - A route that declares `_request` receives the live request of the call.
-- `_request.db()` returns the call's `ContextDb`. In an `async def` route,
-  `_request.async_db()` returns its async view.
-- No database is opened when the server starts. The first `db()` of a call
+- `_request.db` returns the call's `ContextDb`. In an `async def` route,
+  `_request.async_db` returns its async view.
+- No database is opened when the server starts. The first access to `db` in a call
   opens a `ContextDb`; the end of the call ends it.
 
 ## Run it

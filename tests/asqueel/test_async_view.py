@@ -52,7 +52,7 @@ from tests.conftest import LifespanRunner, asqueel_closed, ask_app
 
 pytestmark = pytest.mark.asqueel
 
-# The public methods of asqueel 0.10.2 that do no I/O of their own: they pass
+# The public methods of asqueel 0.10.3 that do no I/O of their own: they pass
 # through the view as asqueel has them. table() and query() pass through too,
 # wrapped in a view, and so does a cached fetch's query().
 NOT_IO = {
@@ -128,8 +128,8 @@ class AsyncNotes(RoutedApplication):
 
     @route()
     async def write(self, _request=None) -> list[str]:
-        db = _request.async_db()
-        self.taken.append(_request.db())
+        db = _request.async_db
+        self.taken.append(_request.db)
         notes = db.table("app.note")
         await notes.insert({"id": "n1", "text": "first"})
         await notes.insert({"id": "n2", "text": "second"})
@@ -138,13 +138,13 @@ class AsyncNotes(RoutedApplication):
 
     @route()
     async def fetch(self, _request=None) -> int:
-        db = _request.async_db()
+        db = _request.async_db
         self.fetch_threads.append(threading.get_ident())
         return len(await db.table("app.note").query().fetch())
 
     @route()
     async def read_cursor(self, _request=None) -> list[str]:
-        db = _request.async_db()
+        db = _request.async_db
         cursor = await db.execute("SELECT 'one' UNION ALL SELECT 'two'")
         rows = await cursor.fetchall()
         await cursor.close()
@@ -152,7 +152,7 @@ class AsyncNotes(RoutedApplication):
 
     @route()
     async def slow(self, _request=None) -> int:
-        db = _request.async_db()
+        db = _request.async_db
         cursor = await db.execute(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000000) "
             "SELECT count(*) FROM n"
@@ -304,7 +304,7 @@ class CachedNotes(RoutedApplication):
 
     @route()
     async def cached(self, _request=None) -> dict[str, Any]:
-        db = _request.async_db()
+        db = _request.async_db
         notes = db.table("app.note")
         await notes.insert({"id": "n1", "text": "alpha"})
         await notes.insert({"id": "n2", "text": "beta"})

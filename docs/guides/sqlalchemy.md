@@ -22,13 +22,13 @@ dbs.database(code="default", url="sqlite:///shop.sqlite")
 
 ## One Session per call
 
-- `request.db(name)` takes a `Session` of the call.
+- `request.get_db(name)` takes a `Session` of the call.
 - The end of the call closes it. A closed `Session` refuses any further use
   (`close_resets_only=False`).
 
 ## Async routes
 
-- `request.async_db(name)` is kajenn's `AsyncDbView` over the same `Session`,
+- `request.get_async_db(name)` is kajenn's `AsyncDbView` over the same `Session`,
   so a sync and an async route of one call share one transaction.
 - Awaitable: `execute`, `scalars`, `scalar`, `get`, `get_one`, `merge`,
   `flush`, `refresh`, `commit`, `rollback`.

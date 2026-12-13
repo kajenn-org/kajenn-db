@@ -51,7 +51,7 @@ class Notes(RoutedApplication):
 
     @route()
     def write(self, _request=None) -> list[str]:
-        db = _request.db()
+        db = _request.db
         self.taken.append(db)
         content_type = django.apps.apps.get_model("contenttypes", "ContentType")
         content_type.objects.get_or_create(app_label="kajenn", model="note")
@@ -60,9 +60,9 @@ class Notes(RoutedApplication):
 
     @route()
     async def async_write(self, _request=None) -> dict[str, Any]:
-        self.taken.append(_request.db())
+        self.taken.append(_request.db)
         try:
-            _request.async_db()
+            _request.async_db
         except NotImplementedError as error:
             return {"refused": str(error)}
         return {}

@@ -46,24 +46,24 @@ class Probe(RoutedApplication):
 
     @route()
     def twice(self, _request=None) -> dict[str, Any]:
-        self.seen.append((_request.db(), _request.db()))
+        self.seen.append((_request.db, _request.db))
         return {}
 
     @route()
     def meet(self, _request=None) -> dict[str, Any]:
-        self.seen.append(_request.db())
+        self.seen.append(_request.db)
         self.meeting.wait(timeout=5)
         return {}
 
     @route()
     async def async_twice(self, _request=None) -> dict[str, Any]:
-        assert _request.async_db() is not None
-        self.seen.append((_request.db(), _request.db()))
+        assert _request.async_db is not None
+        self.seen.append((_request.db, _request.db))
         return {}
 
     @route()
     async def async_meet(self, _request=None) -> dict[str, Any]:
-        self.seen.append(_request.db())
+        self.seen.append(_request.db)
         self.arrived += 1
         if self.arrived == 2:
             self.all_arrived.set()
