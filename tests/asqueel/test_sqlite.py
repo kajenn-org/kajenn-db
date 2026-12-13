@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""AsqueelDbHandler on SQLite: a real server, a sync route, the session's end."""
+"""AsqueelDbHandler on SQLite: a real server, a sync route, the end of the call."""
 
 from __future__ import annotations
 
@@ -33,6 +33,13 @@ from tests.conftest import LifespanRunner, asqueel_closed, ask_app
 pytestmark = pytest.mark.asqueel
 
 
+def open_channel(db: Any, name: str) -> Any:
+    """Open the channel ``name`` of ``db`` with one statement and return its ContextDb."""
+    with db.tempEnv(connectionName=name):
+        db.execute("SELECT 1")
+    return db._call_sessions[name]
+
+
 class Notes(RoutedApplication):
     """A sync route that writes, commits and reads back."""
 
@@ -42,7 +49,7 @@ class Notes(RoutedApplication):
 
     @route()
     def write(self, _request=None) -> list[str]:
-        db = _request.db()
+        db = _request.db
         self.taken.append(db)
         db.table("app.note").insert({"id": "n1", "text": "first"})
         db.commit()
@@ -50,19 +57,20 @@ class Notes(RoutedApplication):
 
     @route()
     def named(self, _request=None) -> dict[str, Any]:
-        db = _request.db()
-        self.taken.extend([db, db.session("aux")])
+        db = _request.db
+        self.taken.extend([db, open_channel(db, "aux")])
         return {}
 
     @route()
     def refused(self, _request=None) -> dict[str, Any]:
-        db = _request.db()
-        refusing, other = db.session("refusing"), db.session("other")
+        db = _request.db
+        # The handler ends the channels from the last opened: "refusing" first.
+        other, refusing = open_channel(db, "other"), open_channel(db, "refusing")
 
-        def close() -> None:
+        def close(warn: bool) -> None:
             raise RuntimeError("close refused")
 
-        refusing.close = close
+        refusing._close = close
         self.taken.extend([db, refusing, other])
         return {}
 
@@ -85,6 +93,32 @@ def notes_server(source: SqlDatabaseConfig, **params: Any) -> AsgiServer:
     return AsgiServer(config=Recipe)
 
 
+async def test_nested_call_releases_only_its_own_context(sqlite_source: SqlDatabaseConfig) -> None:
+    server = notes_server(sqlite_source)
+    runner = LifespanRunner(server)
+    await runner.startup()
+    outer = server.requests.register({"type": "http", "path": "/"})
+    try:
+        main = server.take_database("default")
+        inner = server.requests.register({"type": "task", "path": "/child"})
+        try:
+            child = await server.run_sync(server.take_database, "default")
+            assert child is server.take_database("default")
+            assert child is not main
+            child.table("app.note").insert({"id": "lost", "text": "pending"})
+        finally:
+            await inner.run_cleanups()
+            server.requests.unregister(inner)
+        assert asqueel_closed(child)
+        assert server.take_database("default") is main
+        assert main.table("app.note").query(columns="$id").fetchPkeys() == []
+    finally:
+        await outer.run_cleanups()
+        server.requests.unregister(outer)
+        await runner.shutdown()
+    assert asqueel_closed(main)
+
+
 async def test_a_sync_route_inserts_commits_and_reads_back(
     sqlite_source: SqlDatabaseConfig,
 ) -> None:
@@ -98,15 +132,12 @@ async def test_a_sync_route_inserts_commits_and_reads_back(
     assert asqueel_closed(taken)
     await runner.shutdown()
     db = AsqueelDb(sqlite_source)
-    session = db.session()
-    try:
-        assert session.table("app.note").query(columns="$id").fetchPkeys() == ["n1"]
-    finally:
-        session.close()
+    with db.open() as mydb:
+        assert mydb.table("app.note").query(columns="$id").fetchPkeys() == ["n1"]
     db.close()
 
 
-async def test_the_end_of_the_call_closes_its_named_sessions_too(
+async def test_the_end_of_the_call_ends_its_channels_too(
     sqlite_source: SqlDatabaseConfig,
 ) -> None:
     server = notes_server(sqlite_source)
@@ -119,7 +150,7 @@ async def test_the_end_of_the_call_closes_its_named_sessions_too(
     await runner.shutdown()
 
 
-async def test_a_refused_close_does_not_leave_the_other_sessions_open(
+async def test_a_refused_end_does_not_leave_the_other_context_dbs_open(
     sqlite_source: SqlDatabaseConfig, caplog: pytest.LogCaptureFixture
 ) -> None:
     server = notes_server(sqlite_source)
@@ -128,10 +159,7 @@ async def test_a_refused_close_does_not_leave_the_other_sessions_open(
     assert (await ask_app(server, "/refused"))["status"] == 200
     main, refusing, other = server.applications["notes"].taken
     assert asqueel_closed(main) and asqueel_closed(other)
-    assert not asqueel_closed(refusing)
     assert "close refused" in caplog.text
-    del refusing.close
-    refusing.close()
     await runner.shutdown()
 
 

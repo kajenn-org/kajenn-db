@@ -20,7 +20,7 @@ takes its own ``Session``, closed at the end of the call.
 
 An ``async def`` route works on the core's ``AsyncDbView`` over the same
 ``Session``: its ``terminals`` are awaitable and run on the server pool, so
-``db()`` and ``async_db()`` of one call share one transaction.
+``db`` and ``async_db`` of one call share one transaction.
 """
 
 from __future__ import annotations

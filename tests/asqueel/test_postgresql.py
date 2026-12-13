@@ -46,17 +46,17 @@ class Notes(RoutedApplication):
 
     @route()
     def fail(self, _request=None) -> None:
-        _request.db().table("app.note").insert({"id": "n1", "text": "lost"})
+        _request.db.table("app.note").insert({"id": "n1", "text": "lost"})
         raise RuntimeError("the route fails after its insert")
 
     @route()
     def forget(self, _request=None) -> dict[str, Any]:
-        _request.db().table("app.note").insert({"id": "n1", "text": "never committed"})
+        _request.db.table("app.note").insert({"id": "n1", "text": "never committed"})
         return {}
 
     @route()
     def hold(self, _request=None) -> dict[str, Any]:
-        db = _request.db()
+        db = _request.db
         db.table("app.note").insert({"id": "held", "text": "held"})
         self.inserted.set()
         assert self.checked.wait(WAIT)
@@ -66,17 +66,17 @@ class Notes(RoutedApplication):
     @route()
     def peek(self, _request=None) -> list[str]:
         assert self.inserted.wait(WAIT)
-        ids = note_ids(_request.db())
+        ids = note_ids(_request.db)
         self.checked.set()
         return ids
 
     @route()
     def ids(self, _request=None) -> list[str]:
-        return note_ids(_request.db())
+        return note_ids(_request.db)
 
     @route()
     async def read_cursor(self, _request=None) -> list[str]:
-        notes = _request.async_db().table("app.note")
+        notes = _request.async_db.table("app.note")
         await notes.insert({"id": "c1", "text": "one"})
         await notes.insert({"id": "c2", "text": "two"})
         cursor = await notes.query(columns="$id", order_by="$id").cursor()
@@ -92,7 +92,7 @@ class TwoDatabases(RoutedApplication):
     def sync_write(self, _request=None) -> dict[str, list[str]]:
         written = {}
         for name in ("pg", "lite"):
-            db = _request.db(name)
+            db = _request.get_db(name)
             db.table("app.note").insert({"id": "sync", "text": name})
             db.commit()
             written[name] = note_ids(db)
@@ -102,7 +102,7 @@ class TwoDatabases(RoutedApplication):
     async def async_write(self, _request=None) -> dict[str, list[str]]:
         written = {}
         for name in ("pg", "lite"):
-            db = _request.async_db(name)
+            db = _request.get_async_db(name)
             notes = db.table("app.note")
             await notes.insert({"id": "async", "text": name})
             await db.commit()
@@ -130,11 +130,8 @@ def server_of(app_class: type, **sources: SqlDatabaseConfig) -> AsgiServer:
 
 def stored_ids(source: SqlDatabaseConfig) -> list[str]:
     db = AsqueelDb(source)
-    session = db.session()
-    try:
-        ids = note_ids(session)
-    finally:
-        session.close()
+    with db.open() as mydb:
+        ids = note_ids(mydb)
     db.close()
     return ids
 
