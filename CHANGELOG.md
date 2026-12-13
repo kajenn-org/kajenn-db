@@ -6,6 +6,8 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-13
+
 ### Changed
 
 - Requires Kajenn 0.10.3 or later. Use `request.db` and `request.async_db`
