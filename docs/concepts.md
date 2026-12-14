@@ -106,8 +106,11 @@ are combined with AND. Prefix a field with `-` for descending order.
 The result is a list of dictionaries keyed by projected field.
 
 * Asqueel uses package and table names, e.g. `app.note`, and the model's
-  `caption_field`. A projected relation such as `@state.name` keeps its
-  original name in each result. The extended group includes the native
+  `caption_field`. Rows use the compiled output names in projection order.
+  Asqueel compiles `@state.name` to `_state_name` and
+  `@state.@country.name` to `_state__country_name`. A later request for the
+  compiled name in the same projection reuses that field. Different model
+  fields with the same output name are rejected. The extended group includes the native
   `table`, `migration_plan` and `migrate` operations.
 * SQLAlchemy uses the keys of the application's `MetaData.tables`. Supply
   `metadata` alongside the handler's `url` for page access. Set the caption

@@ -80,15 +80,22 @@ class AsqueelPageDatabase(PageDatabase):
     def query(self, table, columns, where, order_by, limit):
         validate(columns, where, order_by, limit, relations=True)
         source = self.table(table)
-        fields = [
-            *columns,
-            *(item[0] for item in where),
-            *(item.removeprefix("-") for item in order_by),
-        ]
-        for field in fields:
+        for name in [*(item[0] for item in where), *(item.removeprefix("-") for item in order_by)]:
+            if source.column(name) is None:
+                raise ValueError(f"Unknown column {name!r}")
+        expressions = []
+        for field in columns:
             if source.column(field) is None:
+                # A hidden field may refer to a preceding relation's compiled output.
+                # Physical fields with that name are separate projections and must
+                # still trigger the collision check below.
+                if any(expr.startswith("@") for expr in expressions):
+                    compiled = source.query(columns=",".join(expressions), limit=1).compiled.columns
+                    if field in {column.name for column in compiled}:
+                        continue
                 raise ValueError(f"Unknown column {field!r}")
-        projection = ",".join(name if name.startswith("@") else f"${name}" for name in columns)
+            expressions.append(field if field.startswith("@") else f"${field}")
+        projection = ",".join(expressions)
         ordering = ",".join(
             f"${name[1:]} DESC" if name.startswith("-") else f"${name}" for name in order_by
         )
@@ -121,9 +128,9 @@ class AsqueelPageDatabase(PageDatabase):
             limit=limit,
         )
         names = [col.name for col in query.compiled.columns]
-        if len(set(names)) != len(columns):
+        if len(names) != len(expressions) or len(set(names)) != len(names):
             raise ValueError("Ambiguous projection")
-        return [{key: row[name] for key, name in zip(columns, names)} for row in query.fetch()]
+        return [{name: row[name] for name in names} for row in query.fetch()]
 
 
 class SqlAlchemyPageDatabase(PageDatabase):
