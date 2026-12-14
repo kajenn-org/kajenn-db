@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING, Any
 
 from kajenn import DbHandlerBase
 
+from .page import AsqueelPageDatabase, PageDatabases
+
 try:
     from asqueel import AsqueelDb, ContextDb, UnsupportedFeatureError
 except ImportError as error:
@@ -53,13 +55,15 @@ __all__ = [
 ]
 
 
-class AsqueelDbHandler(DbHandlerBase):
+class AsqueelDbHandler(PageDatabases, DbHandlerBase):
     """``AsqueelDb`` databases by name; one main ``ContextDb`` per name per call.
 
     A database's params: ``source`` (anything ``AsqueelDb`` accepts),
     ``parents`` and ``db_class`` (an ``AsqueelDb`` subclass, ``AsqueelDb`` by
     default).
     """
+
+    page_database = AsqueelPageDatabase
 
     def __init__(self, server: Any) -> None:
         super().__init__(server)
@@ -96,6 +100,7 @@ class AsqueelDbHandler(DbHandlerBase):
         error = None
         for name, main in call.databases.items():
             if self.server.databases[name] is self:
+                self.forget_page_db(main)
                 try:
                     self.databases[name].release_call(main)
                 except BaseException as failure:

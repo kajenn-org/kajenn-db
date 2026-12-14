@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 from kajenn import DbHandlerBase
 
+from .page import PageDatabases, SqlAlchemyPageDatabase, capabilities
+
 try:
     from sqlalchemy import Engine, create_engine
     from sqlalchemy.orm import Session
@@ -43,7 +45,7 @@ if TYPE_CHECKING:
 __all__ = ["SqlAlchemyDbHandler"]
 
 
-class SqlAlchemyDbHandler(DbHandlerBase):
+class SqlAlchemyDbHandler(PageDatabases, DbHandlerBase):
     """SQLAlchemy engines by name; one ``Session`` per name per call.
 
     A database's params: ``url``, the SQLAlchemy database URL.
@@ -62,12 +64,19 @@ class SqlAlchemyDbHandler(DbHandlerBase):
         "rollback",
     )
 
+    page_database = SqlAlchemyPageDatabase
+
     def __init__(self, server: Any) -> None:
         super().__init__(server)
         self.engines: dict[str, Engine] = {}
+        self.metadata = {}
 
     def add_database(self, name: str, params: dict[str, Any]) -> None:
         self.engines[name] = create_engine(params["url"])
+        self.metadata[name] = params.get("metadata")
+
+    def page_capabilities(self, name):
+        return capabilities(base=self.metadata[name] is not None)
 
     async def close(self) -> None:
         for engine in self.engines.values():
@@ -75,7 +84,9 @@ class SqlAlchemyDbHandler(DbHandlerBase):
 
     def take(self, name: str, call: RegisteredRequest) -> Session:
         # close_resets_only=False: a released Session refuses any further use.
-        return Session(self.engines[name], close_resets_only=False)
+        return Session(
+            self.engines[name], close_resets_only=False, info={"metadata": self.metadata[name]}
+        )
 
     def release(self, call: RegisteredRequest) -> None:
         # Every session is closed even when one refuses; the first error is
@@ -84,6 +95,7 @@ class SqlAlchemyDbHandler(DbHandlerBase):
         for name, session in call.databases.items():
             if self.server.databases[name] is not self:
                 continue
+            self.forget_page_db(session)
             try:
                 session.close()
             except BaseException as failure:

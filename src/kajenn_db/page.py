@@ -1,0 +1,250 @@
+# Copyright 2026 Softwell S.r.l. - SPDX-License-Identifier: Apache-2.0
+"""A page database uses a handler's native transaction for the current call."""
+
+from __future__ import annotations
+
+import re
+
+_FIELD = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+_REFERENCE = re.compile(r"(?:@[A-Za-z_][A-Za-z_0-9]*\.)*[A-Za-z_][A-Za-z_0-9]*")
+_OPERATORS = {"exact", "startswith", "istartswith", "contains", "icontains"}
+
+
+def capabilities(*extended, base=True):
+    return {
+        "base": dict.fromkeys(("pkey", "caption_field", "query"), base),
+        "extended": {key: key in extended for key in ("table", "migration_plan", "migrate")},
+    }
+
+
+def validate(columns, where, order_by, limit, *, relations=False):
+    """The portable grammar takes only column names, never an expression or a predicate."""
+    projection = _REFERENCE if relations else _FIELD
+    if not columns or any(not projection.fullmatch(name) for name in columns):
+        raise ValueError("Invalid projection")
+    if len(set(columns)) != len(columns):
+        raise ValueError("Duplicate column")
+    if any(not _FIELD.fullmatch(name.removeprefix("-")) for name in order_by):
+        raise ValueError("Invalid ordering")
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise ValueError("Invalid limit")
+    for name, operator, value in where:
+        if not _FIELD.fullmatch(name) or operator not in _OPERATORS:
+            raise ValueError("Invalid condition")
+        if operator != "exact" and not isinstance(value, str):
+            raise ValueError("Text comparison requires text")
+
+
+class PageDatabase:
+    """Expose the call's native operations and add the portable page queries."""
+
+    capabilities = capabilities()
+
+    def __init__(self, native):
+        self.native = native
+
+    def __getattr__(self, key):
+        return getattr(self.native, key)
+
+    def table(self, name):
+        raise NotImplementedError("Unsupported database operation: table")
+
+    def migrate(self):
+        raise NotImplementedError("Unsupported database operation: migrate")
+
+    def migration_plan(self):
+        raise NotImplementedError("Unsupported database operation: migration_plan")
+
+
+class AsqueelPageDatabase(PageDatabase):
+    capabilities = capabilities("table", "migrate", "migration_plan")
+
+    def table(self, name):
+        return self.native.table(name)
+
+    def migrate(self):
+        return self.native.migrate()
+
+    def migration_plan(self):
+        return self.native.migration_plan()
+
+    def pkey(self, table):
+        return self.table(table).pkey
+
+    def caption_field(self, table):
+        name = self.table(table).model.attributes.get("caption_field")
+        if not name:
+            raise ValueError(f"No caption_field for {table!r}")
+        return name
+
+    def query(self, table, columns, where, order_by, limit):
+        validate(columns, where, order_by, limit, relations=True)
+        source = self.table(table)
+        fields = [
+            *columns,
+            *(item[0] for item in where),
+            *(item.removeprefix("-") for item in order_by),
+        ]
+        for field in fields:
+            if source.column(field) is None:
+                raise ValueError(f"Unknown column {field!r}")
+        projection = ",".join(name if name.startswith("@") else f"${name}" for name in columns)
+        ordering = ",".join(
+            f"${name[1:]} DESC" if name.startswith("-") else f"${name}" for name in order_by
+        )
+        predicates, bindings = [], {}
+        for index, (field, operator, value) in enumerate(where):
+            key = f"page_{index}"
+            column, parameter = f"${field}", f":{key}"
+            if operator == "exact":
+                if value is None:
+                    predicates.append(f"{column} IS NULL")
+                    continue
+                predicates.append(f"{column} = {parameter}")
+            else:
+                column = f"CAST({column} AS TEXT)"
+                if operator.startswith("i"):
+                    column, parameter = f"LOWER({column})", f"LOWER({parameter})"
+                if operator.endswith("startswith"):
+                    predicates.append(f"SUBSTR({column},1,LENGTH({parameter})) = {parameter}")
+                elif value == "":
+                    predicates.append(f"{column} IS NOT NULL")
+                    continue
+                else:
+                    predicates.append(f"REPLACE({column},{parameter},'') <> {column}")
+            bindings[key] = value
+        query = source.query(
+            columns=projection,
+            where=" AND ".join(predicates) or None,
+            sqlparams=bindings,
+            order_by=ordering or None,
+            limit=limit,
+        )
+        names = [col.name for col in query.compiled.columns]
+        if len(set(names)) != len(columns):
+            raise ValueError("Ambiguous projection")
+        return [{key: row[name] for key, name in zip(columns, names)} for row in query.fetch()]
+
+
+class SqlAlchemyPageDatabase(PageDatabase):
+    """Use only tables in the configured SQLAlchemy model."""
+
+    def __init__(self, native):
+        super().__init__(native)
+        self.capabilities = capabilities(base=native.info["metadata"] is not None)
+
+    def _table(self, table):
+        metadata = self.native.info["metadata"]
+        if metadata is None:
+            raise NotImplementedError("Page access unsupported without SQLAlchemy metadata")
+        return metadata.tables[table]
+
+    def pkey(self, table):
+        (key,) = self._table(table).primary_key.columns
+        return key.name
+
+    def caption_field(self, table):
+        return self._table(table).info["caption_field"]
+
+    def query(self, table, columns, where, order_by, limit):
+        from sqlalchemy import func, select
+
+        validate(columns, where, order_by, limit)
+        source = self._table(table)
+        statement = select(*(source.c[name] for name in columns))
+        for field, operator, value in where:
+            column = source.c[field]
+            if operator == "exact":
+                predicate = column.is_(None) if value is None else column == value
+            else:
+                if operator.startswith("i"):
+                    column, value = func.lower(column), value.lower()
+                if operator.endswith("startswith"):
+                    predicate = func.substr(column, 1, len(value)) == value
+                elif not value:
+                    predicate = column.is_not(None)
+                else:
+                    predicate = func.replace(column, value, "") != column
+            statement = statement.where(predicate)
+        for name in order_by:
+            field = source.c[name.removeprefix("-")]
+            statement = statement.order_by(field.desc() if name.startswith("-") else field)
+        return [dict(row) for row in self.native.execute(statement.limit(limit)).mappings()]
+
+
+class DjangoPageDatabase(PageDatabase):
+    """Use a Django model label and the connection selected by the Kajenn handler."""
+
+    def _model(self, table):
+        from django.apps import apps
+
+        return apps.get_model(table)
+
+    def pkey(self, table):
+        return self._model(table)._meta.pk.name
+
+    def caption_field(self, table):
+        return self._model(table).caption_field
+
+    def query(self, table, columns, where, order_by, limit):
+        validate(columns, where, order_by, limit)
+        model = self._model(table)
+        allowed = {field.name for field in model._meta.concrete_fields}
+        fields = [
+            *columns,
+            *(item[0] for item in where),
+            *(item.removeprefix("-") for item in order_by),
+        ]
+        if not set(fields) <= allowed:
+            raise ValueError("Unknown model field")
+        rows = model.objects.using(self.native.alias).all()
+        for name, operator, value in where:
+            rows = rows.filter(**{f"{name}__{operator}": value})
+        return list(rows.order_by(*order_by).values(*columns)[:limit])
+
+
+class AsyncPageDatabase:
+    """The native asynchronous view and the same call's portable queries on the server pool."""
+
+    def __init__(self, handler, page, native):
+        self._handler = handler
+        self._page = page
+        self.native = native
+        self.capabilities = page.capabilities
+
+    def __getattr__(self, key):
+        return getattr(self.native, key)
+
+    async def query(self, table, columns, where, order_by, limit):
+        return await self._handler.server.run_sync(
+            lambda: self._page.query(table, columns, where, order_by, limit)
+        )
+
+    async def caption_field(self, table):
+        return await self._handler.server.run_sync(lambda: self._page.caption_field(table))
+
+    async def pkey(self, table):
+        return await self._handler.server.run_sync(lambda: self._page.pkey(table))
+
+
+class PageDatabases:
+    """Own one page view per taken object, released together with that object."""
+
+    def __init__(self, server):
+        super().__init__(server)
+        self._pages = {}
+
+    def page_capabilities(self, name):
+        """Check the application's database before taking a connection."""
+        return self.page_database.capabilities
+
+    def page_db(self, native):
+        if native not in self._pages:
+            self._pages[native] = self.page_database(native)
+        return self._pages[native]
+
+    def async_page_db(self, native):
+        return AsyncPageDatabase(self, self.page_db(native), self.async_view(native))
+
+    def forget_page_db(self, native):
+        self._pages.pop(native, None)

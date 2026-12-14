@@ -198,7 +198,9 @@ def note_source(path: Path, channels: tuple[str, ...] = ()) -> SqlDatabaseConfig
     for channel in channels:
         root.connection(channel, database=str(path))
     note = (
-        root.packages().package("app", sqlschema="main", sqlprefix=False).table("note", pkey="id")
+        root.packages()
+        .package("app", sqlschema="main", sqlprefix=False)
+        .table("note", pkey="id", caption_field="text")
     )
     note.column("id", size=":22")
     note.column("text")
