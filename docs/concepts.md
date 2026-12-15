@@ -103,7 +103,32 @@ The page view has `capabilities["base"]` for `pkey(table)`,
 Each condition is a triple of field, operator and value. The operators are
 `exact`, `startswith`, `istartswith`, `contains` and `icontains`. Conditions
 are combined with AND. Prefix a field with `-` for descending order.
-The result is a list of dictionaries keyed by projected field.
+Page queries now return a query object. Migrate each caller that reads, iterates
+or tests the old list to call `fetch()` first, including empty-result fallbacks.
+
+```python
+query = db.query("app.note", ["text", "id"], [], ["id"], 10)
+names = [column["name"] for column in query.columns]
+rows = query.fetch()
+if not rows:
+    return {"columns": names, "rows": []}
+return {"columns": names, "rows": rows}
+```
+
+`columns` describes the result before execution, even when no records match.
+Each dictionary has the actual output key `name`, type code `dtype`, qualified
+model column `source`, display label `name_long` and short label `name_short`.
+Only `name` is required to have a value. Unavailable attributes are `None`.
+Each fetch runs the read again within the current call and returns a list of
+dictionaries in projection order. Native execution errors propagate at fetch.
+On asynchronous page views use `query = await db.query(...)`, read
+`query.columns` directly and use `rows = await query.fetch()`.
+
+Asqueel page queries require the public metadata API from asqueel-org/asqueel#113,
+which is absent in 0.10.3. SQLAlchemy and Django support simple fields only.
+The adapters map common model types to Asqueel codes (for example `T` for text
+and `I` for integers). SQLAlchemy reads labels from column `info` keys
+`name_long` and `name_short`. Django uses the field's verbose name.
 
 * Asqueel uses package and table names, e.g. `app.note`, and the model's
   `caption_field`. Rows use the compiled output names in projection order.

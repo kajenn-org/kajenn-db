@@ -35,6 +35,27 @@ def validate(columns, where, order_by, limit, *, relations=False):
             raise ValueError("Text comparison requires text")
 
 
+class PageQuery:
+    """Ordered result metadata and a repeatable read on the current call."""
+
+    def __init__(self, columns, fetch):
+        self.columns = columns
+        self._fetch = fetch
+
+    def fetch(self):
+        return self._fetch()
+
+
+class AsyncPageQuery:
+    def __init__(self, query, server):
+        self.columns = query.columns
+        self._query = query
+        self._server = server
+
+    async def fetch(self):
+        return await self._server.run_sync(self._query.fetch)
+
+
 class PageDatabase:
     """Expose the call's native operations and add the portable page queries."""
 
@@ -90,8 +111,8 @@ class AsqueelPageDatabase(PageDatabase):
                 # Physical fields with that name are separate projections and must
                 # still trigger the collision check below.
                 if any(expr.startswith("@") for expr in expressions):
-                    compiled = source.query(columns=",".join(expressions), limit=1).compiled.columns
-                    if field in {column.name for column in compiled}:
+                    previous = source.query(columns=",".join(expressions), limit=1).columns
+                    if field in {column["name"] for column in previous}:
                         continue
                 raise ValueError(f"Unknown column {field!r}")
             expressions.append(field if field.startswith("@") else f"${field}")
@@ -127,10 +148,18 @@ class AsqueelPageDatabase(PageDatabase):
             order_by=ordering or None,
             limit=limit,
         )
-        names = [col.name for col in query.compiled.columns]
+        descriptors = query.columns
+        names = [col["name"] for col in descriptors]
         if len(names) != len(expressions) or len(set(names)) != len(names):
             raise ValueError("Ambiguous projection")
-        return [{name: row[name] for name in names} for row in query.fetch()]
+
+        def fetch():
+            # Asqueel treats a zero limit as unrestricted.
+            if limit == 0:
+                return []
+            return [{name: row[name] for name in names} for row in query.fetch()]
+
+        return PageQuery(descriptors, fetch)
 
 
 class SqlAlchemyPageDatabase(PageDatabase):
@@ -154,11 +183,12 @@ class SqlAlchemyPageDatabase(PageDatabase):
         return self._table(table).info["caption_field"]
 
     def query(self, table, columns, where, order_by, limit):
-        from sqlalchemy import func, select
+        from sqlalchemy import func, select, types
 
         validate(columns, where, order_by, limit)
         source = self._table(table)
-        statement = select(*(source.c[name] for name in columns))
+        fields = [source.c[name] for name in columns]
+        statement = select(*fields)
         for field, operator, value in where:
             column = source.c[field]
             if operator == "exact":
@@ -176,7 +206,37 @@ class SqlAlchemyPageDatabase(PageDatabase):
         for name in order_by:
             field = source.c[name.removeprefix("-")]
             statement = statement.order_by(field.desc() if name.startswith("-") else field)
-        return [dict(row) for row in self.native.execute(statement.limit(limit)).mappings()]
+        statement = statement.limit(limit)
+
+        codes = {
+            types.String: "T",
+            types.BigInteger: "L",
+            types.Integer: "I",
+            types.Boolean: "B",
+            types.Float: "R",
+            types.Numeric: "N",
+            types.DateTime: "DH",
+            types.Date: "D",
+            types.Time: "H",
+        }
+        descriptors = [
+            dict(
+                name=col.name,
+                dtype=next((v for t, v in codes.items() if isinstance(col.type, t)), None),
+                source=f"{source.fullname}.{col.name}",
+                name_long=col.info.get("name_long"),
+                name_short=col.info.get("name_short"),
+            )
+            for col in fields
+        ]
+        names = [col["name"] for col in descriptors]
+        if len(set(names)) != len(names):
+            raise ValueError("Ambiguous projection")
+
+        def fetch():
+            return [dict(zip(names, row, strict=True)) for row in self.native.execute(statement)]
+
+        return PageQuery(descriptors, fetch)
 
 
 class DjangoPageDatabase(PageDatabase):
@@ -194,20 +254,54 @@ class DjangoPageDatabase(PageDatabase):
         return self._model(table).caption_field
 
     def query(self, table, columns, where, order_by, limit):
+        from django.db import models
+
         validate(columns, where, order_by, limit)
         model = self._model(table)
-        allowed = {field.name for field in model._meta.concrete_fields}
+        allowed = {field.name: field for field in model._meta.concrete_fields}
         fields = [
             *columns,
             *(item[0] for item in where),
             *(item.removeprefix("-") for item in order_by),
         ]
-        if not set(fields) <= allowed:
+        if not set(fields) <= allowed.keys():
             raise ValueError("Unknown model field")
         rows = model.objects.using(self.native.alias).all()
         for name, operator, value in where:
             rows = rows.filter(**{f"{name}__{operator}": value})
-        return list(rows.order_by(*order_by).values(*columns)[:limit])
+        rows = rows.order_by(*order_by).values(*columns)[:limit]
+
+        codes = {
+            models.CharField: "T",
+            models.TextField: "T",
+            models.BigIntegerField: "L",
+            models.IntegerField: "I",
+            models.BooleanField: "B",
+            models.FloatField: "R",
+            models.DecimalField: "N",
+            models.DateTimeField: "DH",
+            models.DateField: "D",
+            models.TimeField: "H",
+        }
+        descriptors = []
+        for name in columns:
+            field = allowed[name]
+            value_field = field.target_field if field.is_relation else field
+            descriptors.append(
+                dict(
+                    name=name,
+                    dtype=next((v for t, v in codes.items() if isinstance(value_field, t)), None),
+                    source=f"{model._meta.label}.{name}",
+                    name_long=str(field.verbose_name) if field.verbose_name is not None else None,
+                    name_short=None,
+                )
+            )
+        names = tuple(columns)
+
+        def fetch():
+            return [{name: row[name] for name in names} for row in rows.all()]
+
+        return PageQuery(descriptors, fetch)
 
 
 class AsyncPageDatabase:
@@ -223,9 +317,10 @@ class AsyncPageDatabase:
         return getattr(self.native, key)
 
     async def query(self, table, columns, where, order_by, limit):
-        return await self._handler.server.run_sync(
+        query = await self._handler.server.run_sync(
             lambda: self._page.query(table, columns, where, order_by, limit)
         )
+        return AsyncPageQuery(query, self._handler.server)
 
     async def caption_field(self, table):
         return await self._handler.server.run_sync(lambda: self._page.caption_field(table))

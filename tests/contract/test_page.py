@@ -25,7 +25,7 @@ def database(request):
             "note",
             metadata,
             Column("id", Integer, primary_key=True),
-            Column("text", String),
+            Column("text", String, info={"name_long": "Text", "name_short": "Txt"}),
             info={"caption_field": "text"},
         )
         backend.params["metadata"] = metadata
@@ -79,6 +79,28 @@ def test_projection(database):
     if key != "app.note":
         with pytest.raises(NotImplementedError):
             db.table(key)
+    query = db.query(key, [caption, "id"], [], ["id"], 1)
+    assert [col["name"] for col in query.columns] == [caption, "id"]
+    for column in query.columns:
+        assert {"name", "dtype", "source", "name_long", "name_short"} <= column.keys()
+        assert column["source"] == f"{key}.{column['name']}"
+    assert query.columns[0]["dtype"] == "T"
+    if key == "note":
+        assert query.columns[0]["name_long"] == "Text"
+        assert query.columns[0]["name_short"] == "Txt"
+    rows = query.fetch()
+    assert list(rows[0]) == [caption, "id"]
+    assert rows[0][caption] == "First"
+    assert query.fetch() == rows
+    empty = db.query(key, [caption, "id"], [[caption, "exact", "missing"]], [], None)
+    assert empty.columns == query.columns
+    assert empty.fetch() == []
+    assert db.query(key, [caption], [], [], 0).fetch() == []
+    with pytest.raises(ValueError, match="Duplicate"):
+        db.query(key, [caption, caption], [], [], None)
+    if key != "app.note":
+        with pytest.raises(ValueError, match="projection"):
+            db.query(key, ["@state.name"], [], [], None)
     for op, value, expected in [
         ("exact", "First", "First"),
         ("startswith", "Sec", "Second"),
@@ -86,10 +108,14 @@ def test_projection(database):
         ("contains", "%_", "100%_Real"),
         ("icontains", "EC", "Second"),
     ]:
-        assert db.query(key, [caption], [[caption, op, value]], ["id"], 1) == [{caption: expected}]
-    assert db.query(key, [caption], [], ["-id"], 1) == [{caption: "100%_Real"}]
+        assert db.query(key, [caption], [[caption, op, value]], ["id"], 1).fetch() == [
+            {caption: expected}
+        ]
+    assert db.query(key, [caption], [], ["-id"], 1).fetch() == [{caption: "100%_Real"}]
     assert (
-        db.query(key, [caption], [[caption, "contains", "i"], [caption, "exact", "Second"]], [], 2)
+        db.query(
+            key, [caption], [[caption, "contains", "i"], [caption, "exact", "Second"]], [], 2
+        ).fetch()
         == []
     )
     for columns, where, order in [
@@ -103,7 +129,9 @@ def test_projection(database):
         view = handler.async_page_db(native)
         assert asyncio.run(view.pkey(key)) == "id"
         assert asyncio.run(view.caption_field(key)) == caption
-        assert asyncio.run(view.query(key, [caption], [], ["id"], 1)) == [{caption: "First"}]
+        query = asyncio.run(view.query(key, [caption], [], ["id"], 1))
+        assert query.columns[0]["name"] == caption
+        assert asyncio.run(query.fetch()) == [{caption: "First"}]
 
 
 def test_sqlalchemy_without_a_model_keeps_native_access_only(sqlalchemy_backend):
@@ -122,3 +150,131 @@ def test_sqlalchemy_without_a_model_keeps_native_access_only(sqlalchemy_backend)
     finally:
         handler.release(call)
         asyncio.run(handler.close())
+
+
+@pytest.mark.parametrize("database", ["asqueel", "sqlalchemy"], indirect=True)
+def test_deferred_read_and_null(database):
+    handler, native, key, caption = database
+    query = handler.page_db(native).query(key, [caption], [[caption, "exact", None]], [], None)
+    assert query.columns[0]["name"] == caption
+    assert query.fetch() == []
+    record = {"id": "9" if key == "app.note" else 9, caption: None}
+    if key == "app.note":
+        native.table(key).sql_insert([record])
+    else:
+        native.execute(native.info["metadata"].tables[key].insert(), record)
+    assert query.fetch() == [{caption: None}]
+
+
+def test_django_nullable_field_and_native_error(django_configured, monkeypatch):
+    from django.db import connection, models, OperationalError
+    from django.test.utils import isolate_apps
+    from kajenn_db.page import DjangoPageDatabase
+
+    with isolate_apps("django.contrib.contenttypes") as registry:
+
+        class Entry(models.Model):
+            text = models.CharField(max_length=32, null=True, verbose_name="Note")
+
+            class Meta:
+                app_label = "contenttypes"
+
+        db = DjangoPageDatabase(connection)
+        assert registry.get_model("contenttypes.Entry") is Entry
+        monkeypatch.setattr("django.apps.apps", registry)
+        query = db.query("contenttypes.Entry", ["text"], [], [], None)
+        assert query.columns[0]["name_long"] == "Note"
+        assert query.columns[0]["name_short"] is None
+        with connection.schema_editor() as editor:
+            editor.create_model(Entry)
+        try:
+            assert query.fetch() == []
+            Entry.objects.create(text=None)
+            assert query.fetch() == [{"text": None}]
+        finally:
+            with connection.schema_editor() as editor:
+                editor.delete_model(Entry)
+        with pytest.raises(OperationalError):
+            query.fetch()
+
+
+def test_sqlalchemy_model_key_and_native_error():
+    from sqlalchemy import Column, MetaData, String, Table, create_engine
+    from sqlalchemy.exc import OperationalError
+    from kajenn_db.page import SqlAlchemyPageDatabase
+
+    metadata = MetaData()
+    table = Table("item", metadata, Column("label", String, key="display"))
+    engine = create_engine("sqlite://")
+    with engine.connect() as connection:
+        connection.info["metadata"] = metadata
+        db = SqlAlchemyPageDatabase(connection)
+        query = db.query("item", ["display"], [], [], None)
+        assert query.columns[0]["name"] == "label"
+        with pytest.raises(OperationalError):
+            query.fetch()
+        metadata.create_all(connection)
+        connection.execute(table.insert(), {"display": "A"})
+        assert query.fetch() == [{"label": "A"}]
+    engine.dispose()
+
+
+@pytest.mark.postgresql
+def test_postgres_page_metadata(pg_source):
+    from asqueel import AsqueelDb
+    from kajenn_db.page import AsqueelPageDatabase
+
+    owner = AsqueelDb(pg_source)
+    try:
+        with owner.open() as native:
+            query = AsqueelPageDatabase(native).query("app.note", ["text", "id"], [], [], None)
+            assert [col["name"] for col in query.columns] == ["text", "id"]
+            assert query.fetch() == []
+            native.table("app.note").sql_insert([{"id": "1", "text": None}])
+            assert query.fetch() == [{"text": None, "id": "1"}]
+            native.abort()
+    finally:
+        owner.close()
+
+
+def test_asqueel_resolved_hidden_column_and_native_error():
+    import sqlite3
+
+    from asqueel import AsqueelDb, SqlDatabaseConfig
+    from kajenn_db.page import AsqueelPageDatabase
+
+    config = SqlDatabaseConfig()
+    root = config.source.db("relations", implementation="sqlite")
+    root.connection("main", database=":memory:")
+    package = root.packages().package("demo", sqlschema="main", sqlprefix=False)
+    state = package.table("state", pkey="id")
+    state.column("id", dtype="I")
+    state.column("name", dtype="T", name_long="State", name_short="St")
+    city = package.table("city", pkey="id")
+    city.column("id", dtype="I")
+    city.column("state", dtype="I").relation("demo.state.id")
+    owner = AsqueelDb(config)
+    try:
+        with owner.open() as native:
+            db = AsqueelPageDatabase(native)
+            fields = ["@state.name", "id", "_state_name"]
+            query = db.query("demo.city", fields, [], ["id"], None)
+            assert [col["name"] for col in query.columns] == ["_state_name", "id"]
+            assert query.columns[0]["source"] == "demo.state.name"
+            assert query.columns[0]["name_short"] == "St"
+            with pytest.raises(ValueError, match="Unknown column"):
+                db.query("demo.city", fields[::-1], [], [], None)
+            with pytest.raises(sqlite3.OperationalError):
+                query.fetch()
+            native.execute("CREATE TABLE state (id INTEGER PRIMARY KEY, name TEXT)").close()
+            native.execute("CREATE TABLE city (id INTEGER PRIMARY KEY, state INTEGER)").close()
+            assert query.fetch() == []
+            native.execute("INSERT INTO state VALUES (1, 'West')").close()
+            native.execute("INSERT INTO city VALUES (1, 1), (2, NULL)").close()
+            assert query.fetch() == [
+                {"_state_name": "West", "id": 1},
+                {"_state_name": None, "id": 2},
+            ]
+            native.abort()
+    finally:
+        owner.close()
