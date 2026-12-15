@@ -89,3 +89,60 @@ check that the contract above works on libraries other than asqueel:
 - their limits are deliberate and are not planned to be lifted;
 - the contract suite, `tests/contract/`, runs the same tests on the three
   handlers.
+
+## Page databases
+
+A page host calls `handler.page_db(native)` with the object that Kajenn
+took for the current call. The page and the native object share a transaction.
+The handler releases both when the call ends. Where the handler supports
+asynchronous routes, `handler.async_page_db(native)` uses that transaction
+for asynchronous operations on the server pool.
+
+The page view has `capabilities["base"]` for `pkey(table)`,
+`caption_field(table)` and `query(table, columns, where, order_by, limit)`.
+Each condition is a triple of field, operator and value. The operators are
+`exact`, `startswith`, `istartswith`, `contains` and `icontains`. Conditions
+are combined with AND. Prefix a field with `-` for descending order.
+Page queries now return a query object. Migrate each caller that reads, iterates
+or tests the old list to call `fetch()` first, including empty-result fallbacks.
+
+```python
+query = db.query("app.note", ["text", "id"], [], ["id"], 10)
+names = [column["name"] for column in query.columns]
+rows = query.fetch()
+if not rows:
+    return {"columns": names, "rows": []}
+return {"columns": names, "rows": rows}
+```
+
+`columns` describes the result before execution, even when no records match.
+Each dictionary has the actual output key `name`, type code `dtype`, qualified
+model column `source`, display label `name_long` and short label `name_short`.
+Only `name` is required to have a value. Unavailable attributes are `None`.
+Each fetch runs the read again within the current call and returns a list of
+dictionaries in projection order. Native execution errors propagate at fetch.
+On asynchronous page views use `query = await db.query(...)`, read
+`query.columns` directly and use `rows = await query.fetch()`.
+
+Asqueel page queries require the public metadata API introduced in Asqueel
+0.10.4. SQLAlchemy and Django support simple fields only.
+The adapters map common model types to Asqueel codes (for example `T` for text
+and `I` for integers). SQLAlchemy reads labels from column `info` keys
+`name_long` and `name_short`. Django uses the field's verbose name.
+
+* Asqueel uses package and table names, e.g. `app.note`, and the model's
+  `caption_field`. Rows use the compiled output names in projection order.
+  Asqueel compiles `@state.name` to `_state_name` and
+  `@state.@country.name` to `_state__country_name`. A later request for the
+  compiled name in the same projection reuses that field. Different model
+  fields with the same output name are rejected. The extended group includes the native
+  `table`, `migration_plan` and `migrate` operations.
+* SQLAlchemy uses the keys of the application's `MetaData.tables`. Supply
+  `metadata` alongside the handler's `url` for page access. Set the caption
+  in `Table.info["caption_field"]`.
+* Django uses an installed model label and the model's `caption_field`
+  attribute. Its page view is synchronous. Django migrations remain an
+  administrative operation on the handler.
+
+Page queries can read model fields available to the database account.
+Give a public page a database role and model limited to its intended data.

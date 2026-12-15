@@ -35,6 +35,8 @@ from typing import TYPE_CHECKING, Any
 
 from kajenn import DbHandlerBase
 
+from .page import DjangoPageDatabase, PageDatabases
+
 try:
     from django.core.management import call_command
     from django.db import connections
@@ -49,12 +51,14 @@ if TYPE_CHECKING:
 __all__ = ["DjangoDbHandler"]
 
 
-class DjangoDbHandler(DbHandlerBase):
+class DjangoDbHandler(PageDatabases, DbHandlerBase):
     """Django database aliases by name; one connection per name per call.
 
     A database's params: ``alias``, a key of Django's ``DATABASES`` (the
     database's own name by default).
     """
+
+    page_database = DjangoPageDatabase
 
     def __init__(self, server: Any) -> None:
         super().__init__(server)
@@ -106,6 +110,7 @@ class DjangoDbHandler(DbHandlerBase):
         for name, connection in call.databases.items():
             if self.server.databases[name] is not self:
                 continue
+            self.forget_page_db(connection)
             try:
                 connection.close()
             except BaseException as failure:
