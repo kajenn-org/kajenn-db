@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.10.3. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.10.4. It is the supported handler
 of this package.
 
 ```bash

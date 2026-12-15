@@ -6,6 +6,21 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] — 2026-12-15
+
+### Added
+
+- Page hosts can use database views that share the current call's transaction.
+  Read ordered result metadata with `query.columns` before calling
+  `query.fetch()`, including for empty results (#22).
+- The Asqueel handler preserves compiled column names and labels. SQLAlchemy
+  and Django support simple field projections.
+
+### Changed
+
+- The `asqueel` extra requires Asqueel 0.10.4 or later in the 0.10 series
+  for the result metadata API.
+
 ## [0.10.0] — 2026-12-13
 
 ### Changed

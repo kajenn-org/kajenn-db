@@ -15,13 +15,13 @@ when the call ends.
 kajenn itself never imports a database driver. A site declares its databases
 with a handler class; this package provides those classes.
 
-**Status**: Alpha. Version 0.10.0 requires `kajenn>=0.10.3` and Python 3.11+.
+**Status**: Alpha. Version 0.10.1 requires `kajenn>=0.10.3` and Python 3.11+.
 
 ## Which handler
 
 | Handler | Library | Sync routes | Async routes | Migrations | Status |
 |---|---|---|---|---|---|
-| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10.3 | yes | yes | yes | supported |
+| `kajenn_db.asqueel.AsqueelDbHandler` | [asqueel](https://pypi.org/project/asqueel/) 0.10.4 | yes | yes | yes | supported |
 | `kajenn_db.sqlalchemy.SqlAlchemyDbHandler` | SQLAlchemy 2 | yes | yes | no | probe |
 | `kajenn_db.django.DjangoDbHandler` | Django 4.2+ | yes | no | yes | probe |
 
