@@ -6,6 +6,8 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-21
+
 ### Changed
 
 - Support Asqueel 0.11 and asqueel-migration 0.6.1 (#25). Async routes
