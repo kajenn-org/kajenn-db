@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.10.4. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.11.0. It is the supported handler
 of this package.
 
 ```bash
@@ -77,9 +77,9 @@ The view has three levels, plus the cursor and the cached fetch:
 
 | Level | Awaitable | Returns a view |
 |---|---|---|
-| session | `execute`, `executemany`, `commit`, `rollback`, `vacuum`, `analyze`, `cleanup_cached_tables` | `table(name)` |
-| table | `insert`, `update`, `delete`, `insertOrUpdate`, `lock`, `cached` | `query(...)` |
-| query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | `query(...)` |
+| session | `execute`, `executemany`, `commit`, `rollback`, `vacuum`, `analyze`, `cleanup_cached_tables`, `emptyAttachmentTrash` | `table(name)`, `attachmentTrash()` |
+| table | `insert`, `update`, `delete`, `insertOrUpdate`, `lock`, `cached`, `addAttachment`, `listAttachments`, `embeddingJobs`, `storeEmbedding`, `freeCounterSequences`, `guessCounter`, `lastCounterSequence`, `realignCounterColumn` | `query(...)`, `tsQuery(...)`, `vectorQuery(...)`, `hybridQuery(...)`, `attachmentTable()` |
+| query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | `query(...)`, `cte(...)` |
 | cursor | `fetchone`, `fetchmany`, `fetchall`, `close` | |
 | cached fetch | `sort`, `search` | `query(...)` |
 | cached page | `fetch` | |

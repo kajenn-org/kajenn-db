@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kajenn-db"
-version = "0.10.1"
+version = "0.11.0"
 description = "Database handlers for kajenn: asqueel, with SQLAlchemy and Django probes"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-asqueel = ["asqueel[postgresql,migration]>=0.10.4,<0.11"]
+asqueel = ["asqueel[postgresql,migration]>=0.11.0,<0.12", "asqueel-migration>=0.6.1"]
 sqlalchemy = ["sqlalchemy>=2.0.22"]
 django = ["django>=4.2"]
 dev = [

@@ -115,7 +115,12 @@ class AsqueelPageDatabase(PageDatabase):
                     if field in {column["name"] for column in previous}:
                         continue
                 raise ValueError(f"Unknown column {field!r}")
-            expressions.append(field if field.startswith("@") else f"${field}")
+            if field.startswith("@"):
+                # Keep the PageDatabase name when Asqueel 0.11 adds its _at_ prefix.
+                alias = field.replace("@", "_").replace(".", "_")
+                expressions.append(f"{field} AS {alias}")
+            else:
+                expressions.append(f"${field}")
         projection = ",".join(expressions)
         ordering = ",".join(
             f"${name[1:]} DESC" if name.startswith("-") else f"${name}" for name in order_by

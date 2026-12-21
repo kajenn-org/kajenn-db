@@ -201,7 +201,7 @@ class AsyncQueryView(AsyncAsqueelView):
     views = {"execute": AsyncCursorView, "cursor": AsyncCursorView}
 
 
-AsyncQueryView.views["query"] = AsyncQueryView
+AsyncQueryView.views.update(query=AsyncQueryView, cte=AsyncQueryView)
 
 
 class AsyncCachedQueryView(AsyncAsqueelView):
@@ -221,7 +221,11 @@ class AsyncTableView(AsyncAsqueelView):
     """A ``SqlTable``: its writes, ``lock`` and ``cached`` awaitable; ``query()`` gives a
     query view, ``cached()`` a cached fetch view once awaited."""
 
-    terminals = ("insert", "update", "delete", "insertOrUpdate", "lock", "cached")
+    terminals = (
+        "insert", "update", "delete", "insertOrUpdate", "lock", "cached",
+        "addAttachment", "listAttachments", "embeddingJobs", "storeEmbedding",
+        "freeCounterSequences", "guessCounter", "lastCounterSequence", "realignCounterColumn",
+    )
     blocked = {
         "record": "not available in asqueel; await query(...).fetchRecord()",
         "sql_insert": "await insert()",
@@ -231,7 +235,16 @@ class AsyncTableView(AsyncAsqueelView):
         "updateRelated": "await update(), which applies it",
         "archiveRelatedRecords": "await delete(), which applies it",
     }
-    views = {"query": AsyncQueryView, "cached": AsyncCachedFetchView}
+    views = {
+        "query": AsyncQueryView,
+        "tsQuery": AsyncQueryView,
+        "vectorQuery": AsyncQueryView,
+        "hybridQuery": AsyncQueryView,
+        "cached": AsyncCachedFetchView,
+    }
+
+
+AsyncTableView.views["attachmentTable"] = AsyncTableView
 
 
 class AsyncSessionView(AsyncAsqueelView):
@@ -245,6 +258,7 @@ class AsyncSessionView(AsyncAsqueelView):
         "vacuum",
         "analyze",
         "cleanup_cached_tables",
+        "emptyAttachmentTrash",
     )
     blocked = {
         "insert": "await table(name).insert()",
@@ -258,4 +272,9 @@ class AsyncSessionView(AsyncAsqueelView):
         "reloadModel": "not offered in a call",
         "setConstraintsDeferred": "await execute() with the statement",
     }
-    views = {"execute": AsyncCursorView, "executemany": AsyncCursorView, "table": AsyncTableView}
+    views = {
+        "execute": AsyncCursorView,
+        "executemany": AsyncCursorView,
+        "table": AsyncTableView,
+        "attachmentTrash": AsyncQueryView,
+    }

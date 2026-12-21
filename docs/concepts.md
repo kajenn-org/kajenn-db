@@ -125,7 +125,7 @@ On asynchronous page views use `query = await db.query(...)`, read
 `query.columns` directly and use `rows = await query.fetch()`.
 
 Asqueel page queries require the public metadata API introduced in Asqueel
-0.10.4. SQLAlchemy and Django support simple fields only.
+0.11.0. SQLAlchemy and Django support simple fields only.
 The adapters map common model types to Asqueel codes (for example `T` for text
 and `I` for integers). SQLAlchemy reads labels from column `info` keys
 `name_long` and `name_short`. Django uses the field's verbose name.
