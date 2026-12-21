@@ -132,8 +132,8 @@ and `I` for integers). SQLAlchemy reads labels from column `info` keys
 
 * Asqueel uses package and table names, e.g. `app.note`, and the model's
   `caption_field`. Rows use the compiled output names in projection order.
-  Asqueel compiles `@state.name` to `_state_name` and
-  `@state.@country.name` to `_state__country_name`. A later request for the
+  Asqueel compiles `@state.name` to `_at_state_name` and
+  `@state.@country.name` to `_at_state_at_country_name`. A later request for the
   compiled name in the same projection reuses that field. Different model
   fields with the same output name are rejected. The extended group includes the native
   `table`, `migration_plan` and `migrate` operations.
