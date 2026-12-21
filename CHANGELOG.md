@@ -6,6 +6,14 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-21
+
+### Changed
+
+- Support Asqueel 0.11 and asqueel-migration 0.6.1 (#25). Async routes
+  can chain CTEs and search queries and await attachment, embedding and
+  counter operations. Page queries retain their existing relation aliases.
+
 ## [0.10.1] — 2026-12-15
 
 ### Added

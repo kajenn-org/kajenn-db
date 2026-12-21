@@ -45,6 +45,24 @@ class Notes(RoutedApplication):
         self.checked = threading.Event()
 
     @route()
+    def change(self, action, _request=None):
+        db = _request.db
+        notes = db.table("app.note")
+        row = {"id": "crud", "text": "first"}
+        if action == "create":
+            notes.insert(row)
+        elif action == "update":
+            notes.update(dict(row, text="second"))
+        elif action in ("delete", "rollback"):
+            notes.delete(dict(row, text="second"))
+        if action == "rollback":
+            assert notes.query().count() == 0
+            db.rollback()
+        else:
+            db.commit()
+        return [r["text"] for r in notes.query(columns="$text").fetch()]
+
+    @route()
     def fail(self, _request=None) -> None:
         _request.db.table("app.note").insert({"id": "n1", "text": "lost"})
         raise RuntimeError("the route fails after its insert")
@@ -134,6 +152,23 @@ def stored_ids(source: SqlDatabaseConfig) -> list[str]:
         ids = note_ids(mydb)
     db.close()
     return ids
+
+
+async def test_crud_across_calls_and_explicit_rollback(pg_source: SqlDatabaseConfig) -> None:
+    server = server_of(Notes, default=pg_source)
+    runner = LifespanRunner(server)
+    await runner.startup()
+    try:
+        for action, expected in [
+            ("create", ["first"]), ("update", ["second"]), ("rollback", ["second"]),
+            ("read", ["second"]), ("delete", []),
+        ]:
+            answer = await ask_app(server, f"/change/{action}")
+            assert answer["status"] == 200, answer
+            assert json.loads(answer["body"]) == expected
+    finally:
+        await runner.shutdown()
+    assert stored_ids(pg_source) == []
 
 
 async def test_a_route_that_fails_leaves_no_rows(pg_source: SqlDatabaseConfig) -> None:
