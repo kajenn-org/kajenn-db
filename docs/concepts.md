@@ -99,8 +99,25 @@ asynchronous routes, `handler.async_page_db(native)` uses that transaction
 for asynchronous operations on the server pool.
 
 The page view has `capabilities["base"]` for `pkey(table)`,
-`caption_field(table)` and `query(table, columns, where, order_by, limit)`.
-Each condition is a triple of field, operator and value. The operators are
+`caption_field(table)`, `query(table, columns, where, order_by, limit)` and
+the single-operation writes below.
+
+* `save_record(table, pkey, data)` takes a flat dictionary of editable fields
+  without the primary key. Use `"*newrecord*"` to insert. An update requires
+  an existing key. The return value is the stored key.
+* `delete_record(table, pkey)` deletes one record and returns 1.
+* `delete_selection(table, pkeys)` takes a nonempty list of distinct keys.
+  It returns the number of selected records. A missing row aborts the selection.
+
+The page must authorize the operation, table, keys and fields. Each call owns
+the transaction. Use a dedicated request without pending unrelated work.
+Django uses an atomic block. The Asqueel and SQLAlchemy page views commit
+the call's transaction on success and roll it back on failure. Asynchronous
+views execute each whole operation in one worker call. The portable contract
+does not merge concurrent edits. The separate Asqueel table method
+`writeRecordCluster` requires Asqueel #144 and leaves commit to the caller.
+
+For `query`, each condition is a triple of field, operator and value. The operators are
 `exact`, `startswith`, `istartswith`, `contains` and `icontains`. Conditions
 are combined with AND. Prefix a field with `-` for descending order.
 Page queries now return a query object. Migrate each caller that reads, iterates

@@ -74,7 +74,10 @@ def test_projection(database):
     assert db.native is native
     assert db.pkey(key) == "id"
     assert db.caption_field(key) == caption
-    assert db.capabilities["base"] == {"query": True, "pkey": True, "caption_field": True}
+    assert db.capabilities["base"] == {
+        "query": True, "pkey": True, "caption_field": True,
+        "save_record": True, "delete_record": True, "delete_selection": True,
+    }
     assert db.capabilities["extended"]["table"] == (key == "app.note")
     if key != "app.note":
         with pytest.raises(NotImplementedError):
@@ -333,5 +336,77 @@ def test_asqueel_page_matches_native_relations(request, backend, tmp_path):
             with pytest.raises(ValueError, match="Invalid projection"):
                 db.query("invc.customer", ["@state.name AS city"], [], [], None)
             native.abort()
+    finally:
+        owner.close()
+
+
+@pytest.mark.parametrize("database", ["asqueel", "sqlalchemy", "django"], indirect=True)
+def test_record_writes(database):
+    handler, native, key, caption = database
+    db = handler.page_db(native)
+    ids = ["0", "1", "2"] if key == "app.note" else [0, 1, 2]
+
+    def names():
+        return [r[caption] for r in db.query(key, [caption], [], ["id"], None).fetch()]
+
+    assert db.save_record(key, ids[0], {caption: "Edited"}) == ids[0]
+    assert "Edited" in names()
+    with pytest.raises(LookupError):
+        db.delete_selection(key, [ids[0], "999" if key == "app.note" else 999])
+    assert "Edited" in names()
+    for invalid in [[], [ids[0], ids[0]], [None], [True], ["*newrecord*"], ["*norecord*"]]:
+        with pytest.raises(ValueError):
+            db.delete_selection(key, invalid)
+    with pytest.raises(ValueError):
+        db.save_record(key, ids[0], {"id": ids[2]})
+    with pytest.raises(ValueError):
+        db.save_record(key, ids[0], {"unknown": "x"})
+    with pytest.raises(LookupError):
+        db.save_record(key, "999" if key == "app.note" else 999, {caption: "Lost"})
+    inserted = db.save_record(key, "*newrecord*", {caption: "Added"})
+    assert inserted not in ids and "Added" in names()
+    assert db.delete_record(key, inserted) == 1
+    assert db.delete_selection(key, ids[:2]) == 2
+    assert names() == ["100%_Real"]
+
+
+@pytest.mark.parametrize("database", ["asqueel", "sqlalchemy"], indirect=True)
+def test_async_record_writes(database):
+    handler, native, key, caption = database
+    view = handler.async_page_db(native)
+    a = asyncio.run(view.save_record(key, "*newrecord*", {caption: "Alpha"}))
+    b = asyncio.run(view.save_record(key, "*newrecord*", {caption: "Beta"}))
+    c = asyncio.run(view.save_record(key, "*newrecord*", {caption: "Gamma"}))
+    assert asyncio.run(view.save_record(key, a, {caption: "Edited"})) == a
+    assert asyncio.run(view.delete_record(key, c)) == 1
+    assert asyncio.run(view.delete_selection(key, [a, b])) == 2
+
+
+@pytest.mark.postgresql
+def test_postgres_page_record_writes(pg_source):
+    from asqueel import AsqueelDb
+    from kajenn_db.page import AsqueelPageDatabase
+
+    owner = AsqueelDb(pg_source)
+    try:
+        with owner.open() as native:
+            db = AsqueelPageDatabase(native)
+            key = "app.note"
+
+            def names():
+                return sorted(row["text"] for row in db.query(key, ["text"], [], [], None).fetch())
+
+            a, b, c = [
+                db.save_record(key, "*newrecord*", {"text": name})
+                for name in ("Alpha", "Beta", "Gamma")
+            ]
+            assert db.save_record(key, a, {"text": "Edited"}) == a
+            assert names() == ["Beta", "Edited", "Gamma"]
+            with pytest.raises(LookupError):
+                db.delete_selection(key, [a, "missing"])
+            assert names() == ["Beta", "Edited", "Gamma"]
+            assert db.delete_record(key, c) == 1
+            assert db.delete_selection(key, [a, b]) == 2
+            assert names() == []
     finally:
         owner.close()
