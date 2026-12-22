@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING, Any
 
 from kajenn import DbHandlerBase
 
+from .page import AsqueelPageDatabase, PageDatabases
+
 try:
     from asqueel import AsqueelDb, ContextDb, UnsupportedFeatureError
 except ImportError as error:
@@ -53,13 +55,15 @@ __all__ = [
 ]
 
 
-class AsqueelDbHandler(DbHandlerBase):
+class AsqueelDbHandler(PageDatabases, DbHandlerBase):
     """``AsqueelDb`` databases by name; one main ``ContextDb`` per name per call.
 
     A database's params: ``source`` (anything ``AsqueelDb`` accepts),
     ``parents`` and ``db_class`` (an ``AsqueelDb`` subclass, ``AsqueelDb`` by
     default).
     """
+
+    page_database = AsqueelPageDatabase
 
     def __init__(self, server: Any) -> None:
         super().__init__(server)
@@ -96,6 +100,7 @@ class AsqueelDbHandler(DbHandlerBase):
         error = None
         for name, main in call.databases.items():
             if self.server.databases[name] is self:
+                self.forget_page_db(main)
                 try:
                     self.databases[name].release_call(main)
                 except BaseException as failure:
@@ -196,7 +201,7 @@ class AsyncQueryView(AsyncAsqueelView):
     views = {"execute": AsyncCursorView, "cursor": AsyncCursorView}
 
 
-AsyncQueryView.views["query"] = AsyncQueryView
+AsyncQueryView.views.update(query=AsyncQueryView, cte=AsyncQueryView)
 
 
 class AsyncCachedQueryView(AsyncAsqueelView):
@@ -216,7 +221,11 @@ class AsyncTableView(AsyncAsqueelView):
     """A ``SqlTable``: its writes, ``lock`` and ``cached`` awaitable; ``query()`` gives a
     query view, ``cached()`` a cached fetch view once awaited."""
 
-    terminals = ("insert", "update", "delete", "insertOrUpdate", "lock", "cached")
+    terminals = (
+        "insert", "update", "delete", "insertOrUpdate", "lock", "cached",
+        "addAttachment", "listAttachments", "embeddingJobs", "storeEmbedding",
+        "freeCounterSequences", "guessCounter", "lastCounterSequence", "realignCounterColumn",
+    )
     blocked = {
         "record": "not available in asqueel; await query(...).fetchRecord()",
         "sql_insert": "await insert()",
@@ -226,7 +235,16 @@ class AsyncTableView(AsyncAsqueelView):
         "updateRelated": "await update(), which applies it",
         "archiveRelatedRecords": "await delete(), which applies it",
     }
-    views = {"query": AsyncQueryView, "cached": AsyncCachedFetchView}
+    views = {
+        "query": AsyncQueryView,
+        "tsQuery": AsyncQueryView,
+        "vectorQuery": AsyncQueryView,
+        "hybridQuery": AsyncQueryView,
+        "cached": AsyncCachedFetchView,
+    }
+
+
+AsyncTableView.views["attachmentTable"] = AsyncTableView
 
 
 class AsyncSessionView(AsyncAsqueelView):
@@ -240,6 +258,7 @@ class AsyncSessionView(AsyncAsqueelView):
         "vacuum",
         "analyze",
         "cleanup_cached_tables",
+        "emptyAttachmentTrash",
     )
     blocked = {
         "insert": "await table(name).insert()",
@@ -253,4 +272,9 @@ class AsyncSessionView(AsyncAsqueelView):
         "reloadModel": "not offered in a call",
         "setConstraintsDeferred": "await execute() with the statement",
     }
-    views = {"execute": AsyncCursorView, "executemany": AsyncCursorView, "table": AsyncTableView}
+    views = {
+        "execute": AsyncCursorView,
+        "executemany": AsyncCursorView,
+        "table": AsyncTableView,
+        "attachmentTrash": AsyncQueryView,
+    }

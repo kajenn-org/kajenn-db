@@ -6,6 +6,37 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-22
+
+### Fixed
+
+- Page queries now use Asqueel's native relation names in metadata and rows
+  (#27). Callers using the 0.11.0 alias `_state_name` for `@state.name` should
+  use `_at_state_name` or read the name from `query.columns`.
+
+## [0.11.0] — 2026-12-21
+
+### Changed
+
+- Support Asqueel 0.11 and asqueel-migration 0.6.1 (#25). Async routes
+  can chain CTEs and search queries and await attachment, embedding and
+  counter operations. Page queries retain their existing relation aliases.
+
+## [0.10.1] — 2026-12-15
+
+### Added
+
+- Page hosts can use database views that share the current call's transaction.
+  Read ordered result metadata with `query.columns` before calling
+  `query.fetch()`, including for empty results (#22).
+- The Asqueel handler preserves compiled column names and labels. SQLAlchemy
+  and Django support simple field projections.
+
+### Changed
+
+- The `asqueel` extra requires Asqueel 0.10.4 or later in the 0.10 series
+  for the result metadata API.
+
 ## [0.10.0] — 2026-12-13
 
 ### Changed

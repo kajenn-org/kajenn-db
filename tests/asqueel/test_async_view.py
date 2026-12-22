@@ -57,6 +57,7 @@ pytestmark = pytest.mark.asqueel
 # wrapped in a view, and so does a cached fetch's query().
 NOT_IO = {
     ContextDb: {
+        "attachmentTrash",
         "clearCurrentEnv",
         "deferAfterCommit",
         "deferToCommit",
@@ -74,6 +75,11 @@ NOT_IO = {
     },
     SqlTable: {
         "adaptRecord",
+        "attachmentTable",
+        "formatCounterSequence",
+        "hybridQuery",
+        "tsQuery",
+        "vectorQuery",
         "checkPkey",
         "column",
         "exception",
@@ -102,7 +108,7 @@ NOT_IO = {
         "trigger_setTSNow",
         "trigger_updateLinkedHierarchicalRoot",
     },
-    SqlQuery: {"handleBagColumns", "query", "test"},
+    SqlQuery: {"cte", "handleBagColumns", "query", "test"},
     SqlCursor: set(),
     CachedFetch: {"query"},
     CachedQuery: set(),
@@ -242,6 +248,7 @@ def test_views_wrap_tables_and_queries(sqlite_source: SqlDatabaseConfig) -> None
         assert isinstance(view.table("app.note"), AsyncTableView)
         assert isinstance(view.table("app.note").query(), AsyncQueryView)
         assert isinstance(view.table("app.note").query().query(), AsyncQueryView)
+        assert isinstance(view.table("app.note").query().cte("notes"), AsyncQueryView)
         assert view.environment_snapshot() == mydb.environment_snapshot()
 
 

@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -38,20 +38,25 @@ jobs:
       GNR_TEST_PG_USER: postgres
       GNR_TEST_PG_PASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # schedule always starts from the default branch; test develop
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14'
 
       - name: Install project with all extras
         run: |
           python -m pip install --upgrade pip
-          pip install ".[dev,asqueel,sqlalchemy,django]"
+          pip install -e ".[dev,asqueel,sqlalchemy,django]"
+
+      - name: Check compatibility with the latest stable Asqueel releases
+        run: |
+          python -m pip install --upgrade asqueel asqueel-migration
+          python -m pip check
 
       - name: Ruff
         run: ruff check src/ tests/
