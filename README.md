@@ -15,7 +15,7 @@ when the call ends.
 kajenn itself never imports a database driver. A site declares its databases
 with a handler class; this package provides those classes.
 
-**Status**: Alpha. Version 0.11.0 requires `kajenn>=0.10.3` and Python 3.11+.
+**Status**: Alpha. Version 0.11.1 requires `kajenn>=0.10.3` and Python 3.11+.
 
 ## Which handler
 

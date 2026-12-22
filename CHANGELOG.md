@@ -6,6 +6,8 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-22
+
 ### Fixed
 
 - Page queries now use Asqueel's native relation names in metadata and rows
