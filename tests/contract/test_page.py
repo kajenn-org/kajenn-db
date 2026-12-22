@@ -257,9 +257,9 @@ def test_asqueel_resolved_hidden_column_and_native_error():
     try:
         with owner.open() as native:
             db = AsqueelPageDatabase(native)
-            fields = ["@state.name", "id", "_state_name"]
+            fields = ["@state.name", "id", "_at_state_name"]
             query = db.query("demo.city", fields, [], ["id"], None)
-            assert [col["name"] for col in query.columns] == ["_state_name", "id"]
+            assert [col["name"] for col in query.columns] == ["_at_state_name", "id"]
             assert query.columns[0]["source"] == "demo.state.name"
             assert query.columns[0]["name_short"] == "St"
             with pytest.raises(ValueError, match="Unknown column"):
@@ -272,9 +272,66 @@ def test_asqueel_resolved_hidden_column_and_native_error():
             native.execute("INSERT INTO state VALUES (1, 'West')").close()
             native.execute("INSERT INTO city VALUES (1, 1), (2, NULL)").close()
             assert query.fetch() == [
-                {"_state_name": "West", "id": 1},
-                {"_state_name": None, "id": 2},
+                {"_at_state_name": "West", "id": 1},
+                {"_at_state_name": None, "id": 2},
             ]
+            native.abort()
+    finally:
+        owner.close()
+
+
+@pytest.mark.parametrize("backend", ["sqlite", pytest.param("postgres", marks=pytest.mark.postgresql)])
+def test_asqueel_page_matches_native_relations(request, backend, tmp_path):
+    from asqueel import AsqueelDb, SqlDatabaseConfig
+
+    from kajenn_db.page import AsqueelPageDatabase
+
+    config = SqlDatabaseConfig()
+    if backend == "postgres":
+        schema = request.getfixturevalue("pg_schema")
+        root = config.source.db(
+            "relations", implementation=backend, conninfo=request.getfixturevalue("pg_dsn")
+        )
+    else:
+        schema = "main"
+        root = config.source.db("relations", implementation=backend)
+        root.connection("main", database=str(tmp_path / "relations.sqlite"))
+    package = root.packages().package("invc", sqlschema=schema, sqlprefix=False)
+    country = package.table("country", pkey="id")
+    country.column("id", dtype="I")
+    country.column("name", dtype="T")
+    state = package.table("state", pkey="id")
+    state.column("id", dtype="I")
+    state.column("country", dtype="I").relation("invc.country.id")
+    state.column("name", dtype="T", name_long="State")
+    customer = package.table("customer", pkey="id", caption_field="account_name")
+    customer.column("id", dtype="I")
+    customer.column("account_name", dtype="T")
+    customer.column("state", dtype="I").relation("invc.state.id")
+    customer.column("_at_state_name", dtype="T")
+    owner = AsqueelDb(config)
+    try:
+        owner.migrate()
+        with owner.open() as native:
+            db = AsqueelPageDatabase(native)
+            table = native.table("invc.customer")
+            fields = ["account_name", "@state.name", "@state.@country.name"]
+            names = ["account_name", "_at_state_name", "_at_state_at_country_name"]
+            direct = table.query(columns="$account_name,@state.name,@state.@country.name")
+            page = db.query("invc.customer", fields + [names[-1]], [], [], None)
+            assert page.columns == direct.columns
+            assert [col["name"] for col in page.columns] == names
+            assert page.fetch() == []
+            native.table("invc.country").insert({"id": 1, "name": "Australia"})
+            native.table("invc.state").insert({"id": 1, "name": "Tasmania", "country": 1})
+            table.insert({"id": 1, "account_name": "Alpha", "state": 1})
+            (row,) = page.fetch()
+            assert list(row) == names
+            assert list(row.values()) == ["Alpha", "Tasmania", "Australia"]
+            with pytest.raises(ValueError, match="_at_state_name"):
+                db.query("invc.customer", fields + [names[1]], [], [], None)
+            with pytest.raises(ValueError, match="Invalid projection"):
+                db.query("invc.customer", ["@state.name AS city"], [], [], None)
             native.abort()
     finally:
         owner.close()

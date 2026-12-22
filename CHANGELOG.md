@@ -6,6 +6,14 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-22
+
+### Fixed
+
+- Page queries now use Asqueel's native relation names in metadata and rows
+  (#27). Callers using the 0.11.0 alias `_state_name` for `@state.name` should
+  use `_at_state_name` or read the name from `query.columns`.
+
 ## [0.11.0] — 2026-12-21
 
 ### Changed
