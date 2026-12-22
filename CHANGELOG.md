@@ -6,6 +6,15 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.2] — 2026-12-22
+
+### Added
+
+- Page database handlers now support flat inserts and updates with
+  `save_record`, single deletes with `delete_record`, and atomic multi-row
+  deletes with `delete_selection` (#29). The page must authorize each operation.
+  If a requested row is missing, the selection remains unchanged.
+
 ## [0.11.1] — 2026-12-22
 
 ### Fixed

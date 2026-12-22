@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 
 _FIELD = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 _REFERENCE = re.compile(r"(?:@[A-Za-z_][A-Za-z_0-9]*\.)*[A-Za-z_][A-Za-z_0-9]*")
@@ -12,7 +13,7 @@ _OPERATORS = {"exact", "startswith", "istartswith", "contains", "icontains"}
 
 def capabilities(*extended, base=True):
     return {
-        "base": dict.fromkeys(("pkey", "caption_field", "query"), base),
+        "base": dict.fromkeys(("pkey", "caption_field", "query", "save_record", "delete_record", "delete_selection"), base),
         "extended": {key: key in extended for key in ("table", "migration_plan", "migrate")},
     }
 
@@ -67,6 +68,55 @@ class PageDatabase:
     def __getattr__(self, key):
         return getattr(self.native, key)
 
+    @contextmanager
+    def _record_transaction(self):
+        try:
+            yield
+            self.native.commit()
+        except BaseException:
+            self.native.rollback()
+            raise
+
+    @staticmethod
+    def _check_key(key):
+        if not (type(key) is int or (type(key) is str and key and key not in {
+            "*newrecord*", "*norecord*", "*loaditem*", "*dismiss*"
+        })):
+            raise ValueError("Expected a record key")
+
+    def save_record(self, table, pkey, data):
+        """One authorized insert or update. The caller supplies only writable scalar fields."""
+        if not isinstance(data, dict) or not data or any(
+            not isinstance(name, str) or not _FIELD.fullmatch(name) or isinstance(value, (dict, list, tuple, set))
+            for name, value in data.items()
+        ):
+            raise ValueError("Expected a flat record")
+        insert = pkey == "*newrecord*"
+        if not insert:
+            self._check_key(pkey)
+        if self.pkey(table) in data:
+            raise ValueError("The record key is separate from the writable fields")
+        with self._record_transaction():
+            saved = self._save_row(table, pkey, dict(data), insert)
+            self._check_key(saved)
+        return saved
+
+    def delete_record(self, table, pkey):
+        return self.delete_selection(table, [pkey])
+
+    def delete_selection(self, table, pkeys):
+        """Delete exactly the supplied identities, or roll back the entire request."""
+        if not isinstance(pkeys, list) or not pkeys:
+            raise ValueError("Expected a nonempty list of record keys")
+        for key in pkeys:
+            self._check_key(key)
+        if len(set(pkeys)) != len(pkeys):
+            raise ValueError("Duplicate record key")
+        with self._record_transaction():
+            for key in pkeys:
+                self._delete_row(table, key)
+        return len(pkeys)
+
     def table(self, name):
         raise NotImplementedError("Unsupported database operation: table")
 
@@ -82,6 +132,28 @@ class AsqueelPageDatabase(PageDatabase):
 
     def table(self, name):
         return self.native.table(name)
+
+    def _current_row(self, source, pkey):
+        row = source.query(where=f"${source.pkey}=:key", sqlparams={"key": pkey},
+                           for_update=True).fetchRecord(ignoreMissing=True)
+        if row is None:
+            raise LookupError("Record not found")
+        return dict(row)
+
+    def _save_row(self, table, pkey, data, insert):
+        source = self.table(table)
+        if not set(data) <= set(source.model.columns):
+            raise ValueError("Unknown model field")
+        if insert:
+            source.insert(data)
+            return data[source.pkey]
+        old = self._current_row(source, pkey)
+        source.update({**old, **data}, old_record=old)
+        return old[source.pkey]
+
+    def _delete_row(self, table, pkey):
+        source = self.table(table)
+        source.delete(self._current_row(source, pkey))
 
     def migrate(self):
         return self.native.migrate()
@@ -170,6 +242,25 @@ class SqlAlchemyPageDatabase(PageDatabase):
         super().__init__(native)
         self.capabilities = capabilities(base=native.info["metadata"] is not None)
 
+    def _save_row(self, table, pkey, data, insert):
+        source = self._table(table)
+        if not set(data) <= set(source.c.keys()):
+            raise ValueError("Unknown model field")
+        if insert:
+            result = self.native.execute(source.insert().values(**data))
+            return result.inserted_primary_key[0]
+        column = source.c[self.pkey(table)]
+        result = self.native.execute(source.update().where(column == pkey).values(**data))
+        if result.rowcount != 1:
+            raise LookupError("Record not found")
+        return pkey
+
+    def _delete_row(self, table, pkey):
+        source = self._table(table)
+        result = self.native.execute(source.delete().where(source.c[self.pkey(table)] == pkey))
+        if result.rowcount != 1:
+            raise LookupError("Record not found")
+
     def _table(self, table):
         metadata = self.native.info["metadata"]
         if metadata is None:
@@ -242,6 +333,29 @@ class SqlAlchemyPageDatabase(PageDatabase):
 
 class DjangoPageDatabase(PageDatabase):
     """Use a Django model label and the connection selected by the Kajenn handler."""
+
+    def _record_transaction(self):
+        from django.db import transaction
+
+        return transaction.atomic(using=self.native.alias)
+
+    def _save_row(self, table, pkey, data, insert):
+        model = self._model(table)
+        fields = {field.attname for field in model._meta.concrete_fields if not field.primary_key and not field.generated}
+        if not set(data) <= fields:
+            raise ValueError("Unknown model field")
+        rows = model.objects.using(self.native.alias)
+        if insert:
+            return rows.create(**data).pk
+        if rows.filter(pk=pkey).update(**data) != 1:
+            raise LookupError("Record not found")
+        return pkey
+
+    def _delete_row(self, table, pkey):
+        model = self._model(table)
+        _, counts = model.objects.using(self.native.alias).filter(pk=pkey).delete()
+        if counts.get(model._meta.label, 0) != 1:
+            raise LookupError("Record not found")
 
     def _model(self, table):
         from django.apps import apps
@@ -322,6 +436,15 @@ class AsyncPageDatabase:
             lambda: self._page.query(table, columns, where, order_by, limit)
         )
         return AsyncPageQuery(query, self._handler.server)
+
+    async def save_record(self, table, pkey, data):
+        return await self._handler.server.run_sync(lambda: self._page.save_record(table, pkey, data))
+
+    async def delete_record(self, table, pkey):
+        return await self._handler.server.run_sync(lambda: self._page.delete_record(table, pkey))
+
+    async def delete_selection(self, table, pkeys):
+        return await self._handler.server.run_sync(lambda: self._page.delete_selection(table, pkeys))
 
     async def caption_field(self, table):
         return await self._handler.server.run_sync(lambda: self._page.caption_field(table))
