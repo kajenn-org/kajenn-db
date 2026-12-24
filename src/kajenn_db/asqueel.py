@@ -205,9 +205,13 @@ AsyncQueryView.views.update(query=AsyncQueryView, cte=AsyncQueryView)
 
 
 class AsyncCachedQueryView(AsyncAsqueelView):
-    """A ``CachedQuery``, one page of a cached fetch: ``fetch`` awaitable."""
+    """A ``CachedQuery``, one page of a cached fetch: ``fetch`` and ``count`` awaitable;
+    ``query()`` gives another page view."""
 
-    terminals = ("fetch",)
+    terminals = ("fetch", "count")
+
+
+AsyncCachedQueryView.views = {"query": AsyncCachedQueryView}
 
 
 class AsyncCachedFetchView(AsyncAsqueelView):
