@@ -52,9 +52,10 @@ from tests.conftest import LifespanRunner, asqueel_closed, ask_app
 
 pytestmark = pytest.mark.asqueel
 
-# The public methods of asqueel 0.10.3 that do no I/O of their own: they pass
+# The public methods of asqueel 0.12.0 that do no I/O of their own: they pass
 # through the view as asqueel has them. table() and query() pass through too,
-# wrapped in a view, and so does a cached fetch's query().
+# wrapped in a view. The query() of a cached fetch and of a cached page also
+# gives a view.
 NOT_IO = {
     ContextDb: {
         "attachmentTrash",
@@ -111,7 +112,7 @@ NOT_IO = {
     SqlQuery: {"cte", "handleBagColumns", "query", "test"},
     SqlCursor: set(),
     CachedFetch: {"query"},
-    CachedQuery: set(),
+    CachedQuery: {"query"},
 }
 
 VIEWS = {
@@ -324,6 +325,10 @@ class CachedNotes(RoutedApplication):
         page = cached.query(columns="id")
         assert isinstance(page, AsyncCachedQueryView)
         before = [row[0] for row in await page.fetch()]
+        counted = await page.count()
+        derived = page.query(columns="$id", order_by="$id DESC")
+        assert isinstance(derived, AsyncCachedQueryView)
+        reversed_ids = [row[0] for row in await derived.fetch()]
         found = await cached.search("bet")
         searched = [row[0] for row in await cached.query(columns="id").fetch()]
         await cached.search(None)
@@ -339,6 +344,8 @@ class CachedNotes(RoutedApplication):
         return {
             "created": created,
             "before": before,
+            "counted": counted,
+            "reversed": reversed_ids,
             "found": found,
             "searched": searched,
             "ordered": ordered,
@@ -381,6 +388,8 @@ async def test_a_cached_fetch_is_read_searched_sorted_and_removed_with_awaits(
     assert json.loads(answer["body"]) == {
         "created": 2,
         "before": ["n1", "n2"],
+        "counted": 2,
+        "reversed": ["n2", "n1"],
         "found": 1,
         "searched": ["n2"],
         "ordered": ["n2", "n1"],

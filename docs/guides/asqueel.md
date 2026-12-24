@@ -1,7 +1,7 @@
 # asqueel
 
 `kajenn_db.asqueel.AsqueelDbHandler` serves databases built with
-[asqueel](https://pypi.org/project/asqueel/) 0.11.0. It is the supported handler
+[asqueel](https://pypi.org/project/asqueel/) 0.12.0 or later. It is the supported handler
 of this package.
 
 ```bash
@@ -82,7 +82,7 @@ The view has three levels, plus the cursor and the cached fetch:
 | query | `fetch`, `fetchRecord`, `fetchPkeys`, `fetchAsJson`, `fetchAsDict`, `fetchAsBag`, `fetchGrouped`, `count`, `delete`, `update`, `execute`, `cursor` | `query(...)`, `cte(...)` |
 | cursor | `fetchone`, `fetchmany`, `fetchall`, `close` | |
 | cached fetch | `sort`, `search` | `query(...)` |
-| cached page | `fetch` | |
+| cached page | `fetch`, `count` | `query(...)` |
 
 - The cursor view is returned by the session's `execute` and `executemany` and
   by the query's `execute` and `cursor`.
@@ -90,6 +90,8 @@ The view has three levels, plus the cursor and the cached fetch:
   `query(...)` returns the cached page view. A cached fetch is created with
   `await query(...).fetch(destinationName="owner:name")`, on a model that
   declares the db-level option `cachedFetch()`.
+- The `query(...)` of a cached page returns another cached page view. Its
+  `count()` gives the number of rows before paging.
 - Every other I/O method raises `UnsupportedFeatureError` on the view, naming
   what to use instead. For example, `iterfetch` and `serverfetch` name
   `cursor()`; `closeConnection` belongs to the end of the call; `migrate` and
