@@ -6,6 +6,13 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The `asqueel` extra requires Asqueel 0.12.0 or later and asqueel-migration
+  0.7.2 or later (#31). The upper limit on Asqueel is removed.
+- On the async view, a cached page now has an awaitable `count()`. Its
+  `query(...)` returns another cached page view.
+
 ## [0.11.2] — 2026-12-22
 
 ### Added
