@@ -6,6 +6,8 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-24
+
 ### Changed
 
 - The `asqueel` extra requires Asqueel 0.12.0 or later and asqueel-migration
