@@ -121,3 +121,76 @@ The documentation is on [Read the Docs](https://kajenn-db.readthedocs.io/):
 ## License
 
 Apache License 2.0, copyright Softwell S.r.l. See [LICENSE](LICENSE).
+
+## Offline upgrades and repeatable batches
+
+The opt-in `AsqueelJobsHandler` works with Asqueel on SQLite and PostgreSQL.
+The usual handlers retain their existing capabilities. For the CLI use the
+companion Kajenn revision that supports `db upgrade` and `db batch`.
+
+```python
+from kajenn_db.asqueel import AsqueelJobsHandler
+
+dbs = root.configuration().databases(handler_class=AsqueelJobsHandler)
+dbs.database(code="default", source=source, job_modules={"shop": "/app/shop/lib"})
+```
+
+Use absolute directories inside a trusted, read-only release. The application
+ships Python scripts named with letters, digits, underscores or hyphens, starting
+with an ASCII letter or digit. The operator selects a registered code, never a path.
+
+- `lib/upgrades/001_seed.py` exports `main(ctx)`. Run
+  `kajenn db upgrade ./config.py default` after the reviewed schema changes.
+  Modules run in configuration order, scripts in lexical order. Failures stop
+  later steps. Keep old scripts unchanged and append higher names. The ledger
+  checks SHA-256 of each script, excluding imported helpers. Pin the whole
+  artifact when resuming. Successful upgrades are skipped.
+- `lib/batches/align.py` uses the same contract. Run
+  `kajenn db batch ./config.py default --job shop.align --run-id release42`.
+  Repeat that ID to resume or inspect a completed run. A new ID runs it again.
+- In process, use `handler.upgrade("default")` or
+  `handler.batch("default", job="shop.align", run_id="release42")`.
+  These synchronous methods open their own database context without an HTTP
+  request. In asynchronous code offload them via `server.run_sync`.
+
+Example batch for an existing table with positive integer keys:
+
+```python
+from contextlib import closing
+from kajenn_db.jobs import More
+
+def main(ctx):
+    with closing(ctx.db.execute(
+        "SELECT id FROM product WHERE id > :last ORDER BY id LIMIT 100",
+        {"last": ctx.checkpoint or 0},
+    )) as rows:
+        keys = [row[0] for row in rows.fetchall()]
+    if not keys:
+        return None
+    ctx.db.execute(
+        "UPDATE product SET normalized = lower(name) WHERE id > :last AND id <= :end",
+        {"last": ctx.checkpoint or 0, "end": keys[-1]},
+    ).close()
+    return More(keys[-1])
+```
+
+`ctx` provides module, script, run_id, checkpoint and a borrowed DML interface.
+Return `None` to finish or `More(new_json_cursor)` to commit and continue.
+Raise on failure. Never commit in a script, switch connections or start another
+transaction. Scripts are trusted Python, not sandboxed. Keep secrets out of
+output, identifiers and checkpoints. Use small blocks, stable cursors and an
+idempotent outbox for external effects.
+
+`kajenn_data_jobs` in the current database schema records module, kind, script,
+run ID, checksum, state, completed blocks, cursor, error class and timestamp.
+The role must be allowed to create and update it. SQLite takes a write
+reservation and PostgreSQL uses a transaction advisory lock. Each block and its
+cursor commit together. A process may take over the same run between blocks.
+A pending run blocks unrelated work until resumed. A failed block rolls back,
+but earlier committed blocks remain. Fix external causes and retry with the
+same script and ID. Review incompatible script changes manually. There is no
+cross-database transaction, schema rollback or automatic recovery of external
+effects. Coordinate schema changes and application writers separately.
+
+Run `python -m pytest integration/test_offline.py` with both source directories
+on PYTHONPATH to exercise the CLI with socket binding forbidden.

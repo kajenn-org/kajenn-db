@@ -282,3 +282,36 @@ class AsyncSessionView(AsyncAsqueelView):
         "table": AsyncTableView,
         "attachmentTrash": AsyncQueryView,
     }
+
+
+class AsqueelJobsHandler(AsqueelDbHandler):
+    """Opt in to trusted catalog scripts, shared by the CLI and the server."""
+
+    def __init__(self, server: Any) -> None:
+        super().__init__(server)
+        self.catalogs = {}
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        return super().capabilities | {"upgrade", "batch"}
+
+    def add_database(self, name: str, params: dict[str, Any]) -> None:
+        from pathlib import Path
+
+        from .jobs import _key
+
+        self.catalogs[name] = {
+            _key(key): Path(root).resolve(strict=True)
+            for key, root in params["job_modules"].items()
+        }
+        super().add_database(name, params)
+
+    def upgrade(self, name: str):
+        from .jobs import run
+
+        return run(self.databases[name], self.catalogs[name])
+
+    def batch(self, name: str, *, job: str, run_id: str):
+        from .jobs import run
+
+        return run(self.databases[name], self.catalogs[name], job=job, run_id=run_id)
