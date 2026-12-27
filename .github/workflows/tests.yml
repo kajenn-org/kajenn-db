@@ -6,6 +6,11 @@ name: Tests
   pull_request:
     branches: ['main']
   workflow_dispatch:
+    inputs:
+      kajenn_sha:
+        description: Optional full SHA of the Kajenn CLI for the paired offline contract
+        type: string
+        required: false
   # Daily run of develop against the latest kajenn and backend releases: a
   # change published upstream, or a failure merged into develop, surfaces
   # here without waiting for the release.
@@ -22,7 +27,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -71,3 +76,36 @@ jobs:
           files: ./coverage.xml
           disable_search: true
           fail_ci_if_error: true
+
+  offline-contract:
+    if: github.event_name == 'workflow_dispatch' && inputs.kajenn_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Require an immutable Kajenn revision
+        env:
+          KAJENN_SHA: ${{ inputs.kajenn_sha }}
+        run: '[[ "$KAJENN_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: kajenn-org/kajenn
+          ref: ${{ inputs.kajenn_sha }}
+          path: companion
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Exercise both source trees with HTTP binding forbidden
+        run: |
+          git rev-parse HEAD
+          git -C companion rev-parse HEAD
+          python -m pip install --upgrade pip
+          python -m pip install -e ./companion -e '.[asqueel]' pytest
+          python -m pip check
+          python -m pip list
+          PYTHONPATH="$PWD/src:$PWD/companion/src" python -m pytest -q integration/test_offline.py
