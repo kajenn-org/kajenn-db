@@ -161,3 +161,52 @@ def test_invalid_checkpoint_rolls_back(jobs, tmp_path):
     with pytest.raises(JobError):
         jobs.batch("app", job="shop.invalid", run_id="a")
     assert query(tmp_path, "SELECT COUNT(*) FROM note") == [(0,)]
+
+
+def test_catalog_is_opt_in_and_requires_a_real_directory(jobs, tmp_path):
+    from kajenn_db.jobs import run
+
+    assert {"upgrade", "batch"} <= jobs.capabilities
+    db = jobs.databases["app"]
+    with pytest.raises(JobError, match="No job modules"):
+        run(db, {})
+    with pytest.raises(JobError, match="cannot take a run ID"):
+        run(db, jobs.catalogs["app"], run_id="a")
+    folder = tmp_path / "lib/upgrades"
+    (folder / "__init__.py").write_text("raise AssertionError")
+    (folder / "README.md").write_text("Ignored")
+    assert jobs.upgrade("app") == []
+    (folder / "001_alias.py").symlink_to(folder / "__init__.py")
+    with pytest.raises(JobError, match="Unexpected job entry"):
+        jobs.upgrade("app")
+    folder.rename(tmp_path / "saved")
+    assert jobs.upgrade("app") == []
+    folder.write_text("invalid")
+    with pytest.raises(JobError, match="Invalid job directory"):
+        jobs.upgrade("app")
+    folder.unlink()
+    folder.symlink_to(tmp_path / "saved", target_is_directory=True)
+    with pytest.raises(JobError, match="unsafe job directory"):
+        jobs.upgrade("app")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    return False",
+        "    try: ctx.db.execute('SELECT id FROM missing')\n    except Exception: ctx.db.execute('SELECT 1')",
+    ],
+)
+def test_bad_script_cannot_commit(jobs, tmp_path, body):
+    (tmp_path / "lib/upgrades/001_notes.py").write_text(INSERT + body + "\n")
+    with pytest.raises(JobError):
+        jobs.upgrade("app")
+    assert query(tmp_path, "SELECT COUNT(*) FROM note") == [(0,)]
+
+
+def test_unknown_backend_rejected_before_script():
+    from types import SimpleNamespace
+    from kajenn_db.jobs import _lock
+
+    with pytest.raises(JobError, match="Unsupported database"):
+        _lock(SimpleNamespace(implementation="unknown"))
