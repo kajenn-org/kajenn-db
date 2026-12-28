@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -38,6 +38,11 @@ jobs:
       GNR_TEST_PG_USER: postgres
       GNR_TEST_PG_PASSWORD: postgres
     steps:
+      - name: Sample disk usage
+        run: |
+          df -B1 --output=used . | tail -1 > "$RUNNER_TEMP/usage"
+          RUNNER_TRACKING_ID='' nohup bash -c 'while sleep 1; do df -B1 --output=used . | tail -1; done' >> "$RUNNER_TEMP/usage" 2>/dev/null </dev/null &
+          echo "$!" > "$RUNNER_TEMP/sampler"
       - uses: actions/checkout@v7.0.1
         with:
           # schedule always starts from the default branch; test develop
@@ -46,7 +51,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Install project with all extras
         run: |
@@ -58,11 +63,25 @@ jobs:
           python -m pip install --upgrade asqueel asqueel-migration
           python -m pip check
 
+      - name: Record installed database runtime
+        run: |
+          python -m pip check
+          python -m pip freeze
+          python - <<'PY'
+          import asqueel, pathlib, sys
+          from importlib.metadata import distribution
+          package = distribution("asqueel")
+          path = pathlib.Path(asqueel.__file__).resolve()
+          print(sys.version, package.version, path)
+          assert path == package.locate_file("asqueel/__init__.py").resolve()
+          assert tuple(map(int, package.version.split(".")[:3])) >= (0, 12, 1)
+          PY
+
       - name: Ruff
         run: ruff check src/ tests/
 
       - name: Tests
-        run: pytest tests/ --cov=kajenn_db --cov-report=term-missing --cov-report=xml:coverage.xml
+        run: pytest -rs tests/ --cov=kajenn_db --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
@@ -71,3 +90,9 @@ jobs:
           files: ./coverage.xml
           disable_search: true
           fail_ci_if_error: true
+
+      - name: Disk peak
+        if: always()
+        run: |
+          kill "$(cat "$RUNNER_TEMP/sampler")" || true
+          awk 'NR==1 {b=$1} $1>m {m=$1} END {print "peak bytes",m,"delta bytes",m-b}' "$RUNNER_TEMP/usage"
