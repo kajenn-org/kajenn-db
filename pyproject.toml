@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-asqueel = ["asqueel[postgresql,migration]>=0.12.0", "asqueel-migration>=0.7.2"]
+asqueel = ["asqueel[postgresql,migration]>=0.12.1", "asqueel-migration>=0.7.2"]
 sqlalchemy = ["sqlalchemy>=2.0.22"]
 django = ["django>=4.2"]
 dev = [
