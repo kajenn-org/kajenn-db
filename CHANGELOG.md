@@ -6,6 +6,20 @@ All notable changes to kajenn-db are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-29
+
+### Added
+
+- Server-side stores can borrow the registered Asqueel database outside
+  a request through the `asqueel_database` capability. Kajenn resolves the
+  shared or dedicated database name. The handler retains ownership and
+  closes the database at shutdown (#36, #37).
+
+### Changed
+
+- The `asqueel` extra now requires Asqueel 0.12.1 or later (#35).
+- Distribution checks run on PostgreSQL 19 and Python 3.15.
+
 ## [0.12.0] — 2026-12-24
 
 ### Changed
