@@ -16,7 +16,7 @@ jobs:
       actions: read
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -70,7 +70,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Install build dependencies
         if: github.event_name == 'workflow_dispatch'
