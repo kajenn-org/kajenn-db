@@ -219,7 +219,7 @@ async def test_an_async_route_reads_a_cursor(pg_source: SqlDatabaseConfig) -> No
 async def test_migrate_from_scratch_then_the_plan_is_empty(pg_dsn: str, pg_schema: str) -> None:
     server = server_of(Notes, default=pg_note_source(pg_dsn, pg_schema))
     handler = server.databases["default"]
-    assert handler.capabilities == {"migration_plan", "migrate"}
+    assert handler.capabilities == {"migration_plan", "migrate", "asqueel_database"}
     runner = LifespanRunner(server)
     await runner.startup()
     assert not (await server.run_sync(handler.migration_plan, "default"))["empty"]
@@ -240,3 +240,81 @@ async def test_a_postgresql_and_an_sqlite_database_serve_sync_and_async_routes(
     assert json.loads(synced["body"]) == {"pg": ["sync"], "lite": ["sync"]}
     assert json.loads(awaited["body"]) == {"pg": ["async", "sync"], "lite": ["async", "sync"]}
     assert stored_ids(pg_source) == stored_ids(sqlite_source) == ["async", "sync"]
+
+
+def contribute(packages: Any, code: str, schema: str) -> None:
+    note = packages.package(code, sqlschema=schema, sqlprefix=False).table("note", pkey="id")
+    note.column("id", size=":22")
+    note.column("text")
+
+
+async def test_application_binding(pg_dsn, dedicated_dsn, pg_schema, monkeypatch):
+    shared = SqlDatabaseConfig()
+    packages = shared.source.db("shared", implementation="postgres", conninfo=pg_dsn).packages()
+    contribute(packages, "orders", pg_schema)
+    contribute(packages, "reports", "reports_" + pg_schema)
+    dedicated = SqlDatabaseConfig()
+    own = dedicated.source.db("own", implementation="postgres", conninfo=dedicated_dsn)
+    contribute(own.packages(), "orders", pg_schema)
+
+    class Recipe(AsgiConfigBuilder):
+        default_config = False
+
+        def main(self, root):
+            cfg = root.configuration()
+            dbs = cfg.databases(handler_class=AsqueelDbHandler)
+            dbs.database(code="default", source=shared)
+            apps = cfg.applications()
+            apps.application(code="reports", app_class=Notes)
+            orders = apps.application(code="orders", app_class=Notes)
+            orders.databases().database(code="default", source=dedicated)
+
+    server = AsgiServer(config=Recipe)
+    runner = LifespanRunner(server)
+    await runner.startup()
+    closed = []
+    try:
+        reports = server.applications["reports"]
+        orders = server.applications["orders"]
+        assert reports.database_name() == "default"
+        assert orders.database_name() == "orders:default"
+        assert reports.database_name("orders:default") == "orders:default"
+        monkeypatch.setattr(orders, "db_name", "default")
+        assert orders.database_name() == "default"
+        assert orders.database_name("orders:default") == "orders:default"
+        with pytest.raises(LookupError):
+            server.database_handler(orders.database_name("missing"), "asqueel_database")
+
+        def prepare(name):
+            handler = server.database_handler(name, "asqueel_database")
+            db = handler.asqueel_database(name)
+            with pytest.raises(KeyError):
+                handler.asqueel_database("missing")
+            close = db.close
+
+            def track_close():
+                close()
+                closed.append(name)
+
+            monkeypatch.setattr(db, "close", track_close)
+            for _ in range(2):
+                assert not handler.migration_plan(name)["empty"]
+            handler.migrate(name)
+            handler.migrate(name)
+            assert handler.migration_plan(name)["empty"]
+            return db
+
+        shared_db = await server.run_sync(prepare, reports.database_name())
+        own_db = await server.run_sync(prepare, orders.database_name("orders:default"))
+        targets = [(shared_db, "orders"), (shared_db, "reports"), (own_db, "orders")]
+        for index, (db, code) in enumerate(targets):
+            with db.open() as session:
+                session.table(code + ".note").insert({"id": "same", "text": str(index)})
+                session.commit()
+        for index, (db, code) in enumerate(targets):
+            with db.open() as session:
+                rows = session.table(code + ".note").query(columns="$text").fetch()
+                assert [row["text"] for row in rows] == [str(index)]
+    finally:
+        await runner.shutdown()
+    assert sorted(closed) == ["default", "orders:default"]

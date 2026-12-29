@@ -71,8 +71,16 @@ class AsqueelDbHandler(PageDatabases, DbHandlerBase):
 
     @property
     def capabilities(self) -> frozenset[str]:
-        """The optional operations offered, ``migration_plan`` and ``migrate``."""
-        return frozenset({"migration_plan", "migrate"})
+        """Optional operations available through server.database_handler."""
+        return frozenset({"migration_plan", "migrate", "asqueel_database"})
+
+    def asqueel_database(self, name: str) -> AsqueelDb:
+        """Borrow the registered database for a server-side store outside a call.
+
+        Pass a resolved registry name. The handler retains ownership and closes
+        the database at shutdown. The store manages its own open() contexts.
+        """
+        return self.databases[name]
 
     def migration_plan(self, name: str) -> dict[str, Any]:
         """The DDL that would bring database ``name`` to its model; changes nothing.

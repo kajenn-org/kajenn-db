@@ -302,6 +302,16 @@ def _drop_pg_database(params: dict[str, str], dbname: str) -> None:
 @pytest.fixture(scope="session")
 def pg_dsn() -> Iterator[str]:
     """One PostgreSQL database for the whole test session, dropped at its end."""
+    yield from _temporary_database()
+
+
+@pytest.fixture
+def dedicated_dsn() -> Iterator[str]:
+    """A second database, independent of the shared session database."""
+    yield from _temporary_database()
+
+
+def _temporary_database() -> Iterator[str]:
     params = pg_params()
     try:
         psycopg.connect(dbname="postgres", connect_timeout=3, **params).close()
@@ -310,8 +320,10 @@ def pg_dsn() -> Iterator[str]:
     dbname = f"test_kajenn_db_{uuid4().hex[:16]}"
     with psycopg.connect(dbname="postgres", autocommit=True, **params) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')
-    yield psycopg.conninfo.make_conninfo(dbname=dbname, **params)
-    _drop_pg_database(params, dbname)
+    try:
+        yield psycopg.conninfo.make_conninfo(dbname=dbname, **params)
+    finally:
+        _drop_pg_database(params, dbname)
 
 
 @pytest.fixture

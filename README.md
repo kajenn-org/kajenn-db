@@ -98,6 +98,59 @@ server = AsgiServer(config=Configuration)
 The [Getting started](https://kajenn-db.readthedocs.io/en/latest/getting-started.html)
 page has the recipe, the table creation and the commands to run it.
 
+## Application schemas and database selection
+
+The host builds one model per physical database and registers it once.
+Each application contributes its own package before registration. For example,
+use this in a server-side recipe with a PostgreSQL connection string supplied
+by the host. Keep connection settings and model objects in the owning process.
+
+```python
+from asqueel import SqlDatabaseConfig
+from kajenn_db.asqueel import AsqueelDbHandler
+
+
+def contribute_orders(packages):
+    orders = packages.package("orders", sqlschema="orders", sqlprefix=False)
+    note = orders.table("note", pkey="id")
+    note.column("id", size=":22")
+    note.column("text")
+
+
+def register(cfg, dsn):
+    source = SqlDatabaseConfig()
+    packages = source.source.db("site", implementation="postgres", conninfo=dsn).packages()
+    contribute_orders(packages)
+    # Other applications can add their own packages to the same collection.
+    cfg.databases(handler_class=AsqueelDbHandler).database(code="default", source=source)
+
+
+def store_database(app, name=None):
+    key = app.database_name(name)
+    handler = app.server.database_handler(key, "asqueel_database")
+    return handler.asqueel_database(key)
+```
+
+For a dedicated database, build a second source with its own DSN, move
+the same contribution there and register it on the application recipe
+with `orders.databases().database(code="default", source=dedicated)`
+using the server's handler class. Plan and apply migrations explicitly
+per registered name with `migration_plan` and `migrate`. Changing a
+binding does not move existing data. Separate schemas prevent naming
+collisions. PostgreSQL roles and grants determine access.
+
+Kajenn resolves an explicit name verbatim (for example `orders:default`).
+Otherwise it tries the application's configured `db_name`, then a registered
+`<code>:default`, then the server's `default`. An unknown name raises
+`LookupError` at handler lookup. An unsupported capability raises `ValueError`.
+
+Use this capability only for trusted server-side stores requiring transactions
+outside a registered call. Borrow the database, use `with db.open() as session:`
+for each synchronous operation and commit writes explicitly. The handler
+closes the database at shutdown. Request handlers should continue to use
+call-scoped sessions. See the [PostgreSQL test](tests/asqueel/test_postgresql.py)
+for both layouts and the shutdown checks.
+
 ## Documentation
 
 The documentation is on [Read the Docs](https://kajenn-db.readthedocs.io/):
